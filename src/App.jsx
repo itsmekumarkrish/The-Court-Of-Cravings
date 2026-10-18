@@ -197,32 +197,12 @@ export default function App() {
 
             <div className="cafe-admin-actions">
               <button 
-                className={`btn-admin-nav ${activeView === 'reports' ? 'active-nav' : ''}`}
-                onClick={() => navigateTo('reports')}
-                title="View & Download Sales Reports"
-                id="cafe-reports-nav-btn"
-              >
-                <BarChart3 size={14} />
-                <span>Reports</span>
-              </button>
-
-              <button 
                 className="btn-admin-nav"
                 onClick={() => navigateTo('qr')}
                 title="View table & counter QR stand"
               >
                 <QrCode size={14} />
                 <span>QR Stand</span>
-              </button>
-
-              <button 
-                className="btn-admin-nav primary"
-                onClick={() => navigateTo('customer')}
-                title="Open diner menu"
-              >
-                <Smartphone size={14} />
-                <span>Menu</span>
-                <ExternalLink size={12} />
               </button>
 
               <button 
