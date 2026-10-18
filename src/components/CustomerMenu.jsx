@@ -113,7 +113,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
           <button 
             className="header-staff-pill"
             onClick={onOpenStaffPortal}
-            title="Cafe Staff & Kitchen Portal (PIN: 1234)"
+            title="Cafe Staff & Kitchen Portal"
             id="header-staff-access-btn"
           >
             <ChefHat size={13} />

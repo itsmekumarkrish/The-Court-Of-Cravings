@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Lock, X, Delete, AlertCircle } from 'lucide-react';
 
-const DEFAULT_PIN = '1234';
+const DEFAULT_PIN = '1996';
 
 export default function StaffAuthModal({ isOpen, onSuccess, onCancel }) {
   const [pin, setPin] = useState('');
@@ -83,7 +83,7 @@ export default function StaffAuthModal({ isOpen, onSuccess, onCancel }) {
             </span>
           ) : (
             <span className="pin-hint-text">
-              Default Cafe Passcode: <strong>1234</strong>
+              Enter 4-digit authorized passcode
             </span>
           )}
         </div>
