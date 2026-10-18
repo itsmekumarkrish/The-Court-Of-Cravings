@@ -368,13 +368,15 @@ input, textarea, select {
   gap: 0.75rem;
   box-shadow: var(--shadow-subtle);
   position: relative;
+  align-items: center;
 }
 
 .dish-item-details {
   flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: center;
+  gap: 0.2rem;
 }
 
 /* Authentic FSSAI Green Veg Icon & Title Row */
@@ -420,7 +422,7 @@ input, textarea, select {
   font-size: 0.75rem;
   color: var(--color-text-muted);
   line-height: 1.35;
-  margin: 0.25rem 0 0.5rem;
+  margin: 0.15rem 0;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -431,6 +433,7 @@ input, textarea, select {
   font-size: 0.98rem;
   font-weight: 800;
   color: var(--color-espresso);
+  margin-top: 0.1rem;
 }
 
 .dish-item-media {

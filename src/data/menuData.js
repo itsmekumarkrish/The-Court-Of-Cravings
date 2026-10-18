@@ -55,7 +55,7 @@ export const COC_MASTER_MENU = [
     name: "Coffee",
     category: "TEA & COFFEE",
     price: 25,
-    description: "Hot, rich, and frothy Indian filter-style coffee.",
+    description: "Hot, rich, and frothy traditional Indian filter-style coffee.",
     image: "/images/food/tc-2_coffee.jpg"
   },
   {
