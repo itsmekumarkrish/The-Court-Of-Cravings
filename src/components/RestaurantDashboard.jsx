@@ -2,9 +2,10 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { RESTAURANTS } from '../data/menuData';
 import { 
   getAllOrders, updateOrderStatus, subscribeToOrders, 
-  playNewOrderAlert, removeOrderFromKitchen, clearCompletedKitchenOrders
+  playNewOrderAlert, unlockAudio, playChime,
+  removeOrderFromKitchen, clearCompletedKitchenOrders
 } from '../services/orderService';
-import { ChefHat, Volume2, VolumeX, ArrowLeft, RefreshCw, Sparkles, Clock, BarChart3, Trash2, CheckCheck, Receipt } from 'lucide-react';
+import { ChefHat, Volume2, VolumeX, ArrowLeft, RefreshCw, Sparkles, Clock, BarChart3, Trash2, CheckCheck, Receipt, Bell } from 'lucide-react';
 import ReceiptModal from './ReceiptModal';
 
 function formatTimeAgo(dateStr) {
@@ -32,7 +33,8 @@ export default function RestaurantDashboard({
   const [lastSyncTime, setLastSyncTime] = useState('Just now');
   const [receiptOrder, setReceiptOrder] = useState(null);
 
-  const prevOrderCountRef = useRef(orders.length);
+  const knownOrderIdsRef = useRef(new Set(orders.map(o => o.id)));
+  const isFirstLoadRef = useRef(true);
 
   const restaurant = useMemo(() => {
     return RESTAURANTS.find(r => r.id === currentRestaurantId) || RESTAURANTS[0];
@@ -54,33 +56,43 @@ export default function RestaurantDashboard({
     removeOrderFromKitchen(orderId);
     const fresh = getAllOrders();
     setOrders(fresh);
-    prevOrderCountRef.current = fresh.length;
   };
 
   const handleClearAllCompleted = () => {
     clearCompletedKitchenOrders(restaurant.id);
     const fresh = getAllOrders();
     setOrders(fresh);
-    prevOrderCountRef.current = fresh.length;
   };
 
   // Auto-sync mechanism: BroadcastChannel + storage events + 2.5s polling heartbeat
   useEffect(() => {
     const handleNewData = (freshOrders) => {
-      // Check if new orders arrived
-      if (freshOrders.length > prevOrderCountRef.current) {
-        // Find newest incoming order
-        const newest = [...freshOrders].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0];
-        if (soundEnabled && newest && newest.status === 'new') {
-          playNewOrderAlert(newest.id);
+      // First load / refresh: populate known orders without alert
+      if (isFirstLoadRef.current) {
+        isFirstLoadRef.current = false;
+        knownOrderIdsRef.current = new Set(freshOrders.map(o => o.id));
+        setOrders(freshOrders);
+        return;
+      }
+
+      // Check if new incoming orders arrived
+      const newIncomingOrders = freshOrders.filter(o => !knownOrderIdsRef.current.has(o.id));
+      if (newIncomingOrders.length > 0) {
+        newIncomingOrders.forEach(o => knownOrderIdsRef.current.add(o.id));
+        
+        if (soundEnabled) {
+          const newest = [...newIncomingOrders].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0];
+          if (newest) {
+            playNewOrderAlert(newest.id);
+          }
         }
       }
-      prevOrderCountRef.current = freshOrders.length;
+
       setOrders(freshOrders);
       setLastSyncTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
     };
 
-    // 1. Cross-tab event listener
+    // 1. Cross-tab & Real-time Cloud event listener
     const unsubscribe = subscribeToOrders((newOrders) => {
       handleNewData(newOrders);
     });
@@ -165,17 +177,37 @@ export default function RestaurantDashboard({
           {/* 3. Speaker Voice & Chime Toggle */}
           <button 
             onClick={() => {
+              unlockAudio();
               const next = !soundEnabled;
               setSoundEnabled(next);
-              if (next) playNewOrderAlert();
+              if (next) {
+                playNewOrderAlert();
+              }
             }}
             className={`sound-speaker-btn ${soundEnabled ? 'active' : ''}`}
-            title={soundEnabled ? 'Speaker Voice & Chime ON' : 'Speaker Muted'}
+            title={soundEnabled ? 'Speaker Voice & Chime ON (Click to mute)' : 'Speaker Muted (Click to turn ON)'}
             id="speaker-toggle-btn"
           >
             {soundEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
             <span>{soundEnabled ? 'Sound ON' : 'Muted'}</span>
           </button>
+
+          {/* 3b. Immediate Audio Test Button */}
+          {soundEnabled && (
+            <button
+              onClick={() => {
+                unlockAudio();
+                playNewOrderAlert();
+              }}
+              className="dash-sync-btn"
+              style={{ background: 'rgba(212, 184, 134, 0.18)', border: '1px solid var(--color-gold)', color: 'var(--color-gold)' }}
+              title="Click to test kitchen audio chime & voice"
+              id="test-sound-btn"
+            >
+              <Bell size={13} />
+              <span>Test Bell</span>
+            </button>
+          )}
 
           {/* 4. Back to Menu */}
           <button 

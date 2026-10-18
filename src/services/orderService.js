@@ -196,57 +196,147 @@ export function subscribeToOrders(callback) {
   };
 }
 
+// Web Audio Context Management & Autoplay Resumption
+let sharedAudioCtx = null;
+
+export function getAudioContext() {
+  try {
+    if (typeof window === 'undefined') return null;
+    const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtxClass) return null;
+
+    if (!sharedAudioCtx) {
+      sharedAudioCtx = new AudioCtxClass();
+    }
+    if (sharedAudioCtx.state === 'suspended') {
+      sharedAudioCtx.resume().catch(() => {});
+    }
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+export function unlockAudio() {
+  const ctx = getAudioContext();
+  if (ctx && ctx.state === 'suspended') {
+    ctx.resume().catch(() => {});
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    if (window.speechSynthesis.paused) {
+      window.speechSynthesis.resume();
+    }
+  }
+}
+
+// Global user interaction listener to unlock audio automatically on mobile & desktop
+if (typeof window !== 'undefined') {
+  const unlockEvents = ['click', 'touchstart', 'keydown'];
+  const handleFirstInteraction = () => {
+    unlockAudio();
+    unlockEvents.forEach(evt => window.removeEventListener(evt, handleFirstInteraction));
+  };
+  unlockEvents.forEach(evt => window.addEventListener(evt, handleFirstInteraction, { passive: true }));
+}
+
+// High-fidelity, crystal-clear 2-tone Restaurant POS Bell Chime
 export function playChime() {
   try {
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContext) return;
-    const ctx = new AudioContext();
+    const ctx = getAudioContext();
+    if (!ctx) return;
 
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(659.25, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.15);
-
-    gain.gain.setValueAtTime(0.01, ctx.currentTime);
-    gain.gain.linearRampToValueAtTime(0.25, ctx.currentTime + 0.05);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    osc.start(ctx.currentTime);
-    osc.stop(ctx.currentTime + 0.6);
-  } catch {
-    // Autoplay restrictions
+    if (ctx.state === 'suspended') {
+      ctx.resume().then(() => playChimeNotes(ctx)).catch(() => {});
+    } else {
+      playChimeNotes(ctx);
+    }
+  } catch (err) {
+    console.warn('Audio chime note:', err);
   }
+}
+
+function playChimeNotes(ctx) {
+  const now = ctx.currentTime;
+
+  // Tone 1: High crisp bell (C6: 1046.5Hz + E6: 1318.5Hz)
+  const osc1 = ctx.createOscillator();
+  const osc1Harmonic = ctx.createOscillator();
+  const gain1 = ctx.createGain();
+
+  osc1.type = 'sine';
+  osc1.frequency.setValueAtTime(1046.5, now);
+
+  osc1Harmonic.type = 'triangle';
+  osc1Harmonic.frequency.setValueAtTime(1318.5, now);
+
+  gain1.gain.setValueAtTime(0, now);
+  gain1.gain.linearRampToValueAtTime(0.7, now + 0.02);
+  gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+
+  osc1.connect(gain1);
+  osc1Harmonic.connect(gain1);
+  gain1.connect(ctx.destination);
+
+  osc1.start(now);
+  osc1Harmonic.start(now);
+  osc1.stop(now + 0.55);
+  osc1Harmonic.stop(now + 0.55);
+
+  // Tone 2: Warm second chime (G6: 1567.9Hz) at +0.20s
+  const osc2 = ctx.createOscillator();
+  const gain2 = ctx.createGain();
+
+  osc2.type = 'sine';
+  osc2.frequency.setValueAtTime(1567.9, now + 0.20);
+
+  gain2.gain.setValueAtTime(0, now + 0.20);
+  gain2.gain.linearRampToValueAtTime(0.85, now + 0.22);
+  gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+
+  osc2.connect(gain2);
+  gain2.connect(ctx.destination);
+
+  osc2.start(now + 0.20);
+  osc2.stop(now + 0.85);
 }
 
 // Speaker voice announcement: "New order received"
 export function speakNewOrder(text = 'New order received') {
   try {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel(); // clear previous speech queue
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 1.0; // natural speech pace
-      utterance.pitch = 1.05; // friendly, audible pitch
-      utterance.volume = 1.0; // full speaker volume
-      utterance.lang = 'en-US';
-      window.speechSynthesis.speak(utterance);
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+      window.speechSynthesis.cancel();
+      setTimeout(() => {
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.rate = 1.0;
+        utterance.pitch = 1.1;
+        utterance.volume = 1.0;
+        utterance.lang = 'en-US';
+
+        const voices = window.speechSynthesis.getVoices();
+        if (voices && voices.length > 0) {
+          const enVoice = voices.find(v => v.lang.startsWith('en') && !v.name.includes('Bad'));
+          if (enVoice) utterance.voice = enVoice;
+        }
+
+        window.speechSynthesis.speak(utterance);
+      }, 60);
     }
   } catch (err) {
-    console.warn('Speech synthesis unavailable', err);
+    console.warn('Speech synthesis note:', err);
   }
 }
 
 // Chime + Speaker Voice Alert
 export function playNewOrderAlert(orderToken = null) {
+  unlockAudio();
   playChime();
   setTimeout(() => {
     const phrase = orderToken 
       ? `New order received. Token number ${orderToken}.` 
       : 'New order received.';
     speakNewOrder(phrase);
-  }, 450);
+  }, 400);
 }
