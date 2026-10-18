@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Printer } from 'lucide-react';
 
 function formatDateTime(dateStr) {
@@ -16,11 +17,15 @@ function formatDateTime(dateStr) {
 
 export default function ReceiptModal({ order, restaurant, onClose }) {
   useEffect(() => {
+    document.body.classList.add('receipt-open');
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.classList.remove('receipt-open');
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [onClose]);
 
   if (!order) return null;
@@ -33,7 +38,7 @@ export default function ReceiptModal({ order, restaurant, onClose }) {
     window.print();
   };
 
-  return (
+  const modalContent = (
     <div className="receipt-modal-backdrop" onClick={onClose} id="receipt-modal-backdrop">
       <div className="receipt-modal-card" onClick={(e) => e.stopPropagation()}>
         {/* Modal Header */}
@@ -139,4 +144,6 @@ export default function ReceiptModal({ order, restaurant, onClose }) {
       </div>
     </div>
   );
+
+  return createPortal(modalContent, document.body);
 }

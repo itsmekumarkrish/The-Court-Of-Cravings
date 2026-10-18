@@ -1270,16 +1270,53 @@ input, textarea, select {
   margin-bottom: 0.75rem;
 }
 
-.pin-lock-icon {
-  width: 44px;
-  height: 44px;
-  background: rgba(212, 184, 134, 0.15);
-  border: 1px solid var(--color-gold);
+.pin-lock-btn {
+  width: 48px;
+  height: 48px;
+  background: rgba(212, 184, 134, 0.12);
+  border: 1.5px solid var(--color-gold);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
+  cursor: pointer;
+  transition: all 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
 }
+
+.pin-lock-btn:hover {
+  transform: scale(1.08);
+  background: rgba(212, 184, 134, 0.22);
+  border-color: #F3E5AB;
+  box-shadow: 0 0 16px rgba(212, 184, 134, 0.5);
+}
+
+.pin-lock-btn.ready-to-unlock {
+  background: linear-gradient(135deg, rgba(212, 184, 134, 0.3), rgba(74, 222, 128, 0.25));
+  border-color: #4ADE80;
+  box-shadow: 0 0 20px rgba(74, 222, 128, 0.6), 0 0 35px rgba(212, 184, 134, 0.4);
+  animation: keylockerGlowPulse 1.4s infinite ease-in-out;
+  transform: scale(1.1);
+}
+
+.pin-lock-btn.unlocked {
+  background: #15803D;
+  border-color: #4ADE80;
+  transform: scale(1.15);
+  box-shadow: 0 0 25px rgba(74, 222, 128, 0.8);
+}
+
+@keyframes keylockerGlowPulse {
+  0%, 100% {
+    box-shadow: 0 0 12px rgba(74, 222, 128, 0.5), 0 0 20px rgba(212, 184, 134, 0.3);
+    transform: scale(1.08);
+  }
+  50% {
+    box-shadow: 0 0 24px rgba(74, 222, 128, 0.85), 0 0 40px rgba(212, 184, 134, 0.6);
+    transform: scale(1.14);
+  }
+}
+
 
 .pin-close-btn {
   color: rgba(255, 255, 255, 0.6);
@@ -1418,6 +1455,64 @@ input, textarea, select {
 .pin-key-btn.secondary-key:hover {
   color: #FFFFFF;
   background: rgba(255, 255, 255, 0.12);
+}
+
+.pin-dot.ready {
+  background: #4ADE80;
+  border-color: #4ADE80;
+  box-shadow: 0 0 12px rgba(74, 222, 128, 0.7);
+}
+
+.pin-ready-text {
+  color: #4ADE80;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.btn-submit-unlock {
+  width: 100%;
+  max-width: 270px;
+  height: 48px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 0.9rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  cursor: pointer;
+  transition: all 0.25s ease;
+}
+
+.btn-submit-unlock:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #FFFFFF;
+  border-color: var(--color-gold);
+}
+
+.btn-submit-unlock.ready {
+  background: linear-gradient(135deg, #15803D, #2E7D32);
+  border-color: #4ADE80;
+  color: #FFFFFF;
+  box-shadow: 0 4px 15px rgba(22, 163, 74, 0.4);
+  animation: unlockBtnPulse 1.6s infinite ease-in-out;
+}
+
+@keyframes unlockBtnPulse {
+  0%, 100% {
+    box-shadow: 0 4px 15px rgba(22, 163, 74, 0.4);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 6px 22px rgba(74, 222, 128, 0.7);
+    transform: scale(1.02);
+  }
 }
 
 .btn-cancel-pin {
@@ -2435,27 +2530,81 @@ input, textarea, select {
     border-bottom: 1px solid #DDDDDD !important;
   }
 
-  /* Receipt Modal Print Isolation */
-  .receipt-modal-backdrop {
+  /* Receipt Bill Pure Print Isolation */
+  body.receipt-open > #root {
+    display: none !important;
+    visibility: hidden !important;
+    height: 0 !important;
+    overflow: hidden !important;
+  }
+
+  body.receipt-open {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.receipt-open .receipt-modal-backdrop {
     position: static !important;
     background: transparent !important;
+    backdrop-filter: none !important;
     padding: 0 !important;
+    margin: 0 !important;
     display: block !important;
+    width: 100% !important;
+    height: auto !important;
     inset: auto !important;
   }
 
-  .receipt-modal-card {
+  body.receipt-open .receipt-modal-card {
+    position: static !important;
     box-shadow: none !important;
-    border: 1px solid #1A1614 !important;
-    max-width: 100% !important;
+    border: 1px dashed #222222 !important;
+    border-radius: 6px !important;
+    max-width: 360px !important;
     width: 100% !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
     max-height: none !important;
     overflow: visible !important;
-    margin: 0 auto !important;
+    page-break-inside: avoid !important;
+    background: #FFFFFF !important;
   }
 
-  .receipt-close-btn,
-  .receipt-actions-footer {
+  body.receipt-open .receipt-modal-head {
+    border-bottom: 1.5px dashed #333333 !important;
+    padding: 1rem 1.25rem 0.5rem !important;
+  }
+
+  body.receipt-open .receipt-meta-grid {
+    background: #FAFAFA !important;
+    border-bottom: 1px dashed #CCCCCC !important;
+    padding: 0.75rem 1.25rem !important;
+  }
+
+  body.receipt-open .receipt-items-table th {
+    background: #F5F5F5 !important;
+    color: #000000 !important;
+    border-bottom: 1px solid #333333 !important;
+    padding: 0.5rem 1.25rem !important;
+  }
+
+  body.receipt-open .receipt-items-table td {
+    border-bottom: 1px dashed #E5E5E5 !important;
+    padding: 0.5rem 1.25rem !important;
+    color: #000000 !important;
+  }
+
+  body.receipt-open .receipt-totals-area {
+    border-top: 1.5px dashed #333333 !important;
+    background: #FAFAFA !important;
+    padding: 0.75rem 1.25rem !important;
+  }
+
+  body.receipt-open .receipt-close-btn,
+  body.receipt-open .receipt-actions-footer,
+  body.receipt-open .no-print {
     display: none !important;
   }
 }

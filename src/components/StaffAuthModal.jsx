@@ -1,46 +1,96 @@
-import React, { useState } from 'react';
-import { Lock, X, Delete, AlertCircle } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Lock, Unlock, X, Delete, AlertCircle, Sparkles, Check } from 'lucide-react';
 
 const DEFAULT_PIN = '1996';
 
 export default function StaffAuthModal({ isOpen, onSuccess, onCancel }) {
   const [pin, setPin] = useState('');
   const [hasError, setHasError] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
   const [shake, setShake] = useState(false);
+  const [isUnlocked, setIsUnlocked] = useState(false);
 
-  const handleDigit = (digit) => {
-    if (pin.length < 4) {
-      const nextPin = pin + digit;
-      setPin(nextPin);
+  const isReady = pin === DEFAULT_PIN;
+
+  const handleUnlockAttempt = useCallback(() => {
+    if (pin === DEFAULT_PIN) {
+      setIsUnlocked(true);
       setHasError(false);
-
-      if (nextPin.length === 4) {
-        // Auto-check PIN
-        if (nextPin === DEFAULT_PIN) {
-          setTimeout(() => {
-            onSuccess();
-          }, 150);
-        } else {
-          setTimeout(() => {
-            setHasError(true);
-            setShake(true);
-            setTimeout(() => setShake(false), 500);
-            setPin('');
-          }, 200);
-        }
-      }
+      setTimeout(() => {
+        onSuccess();
+      }, 300);
+    } else if (pin.length === 0) {
+      setErrorMessage('Please enter the 4-digit passcode first');
+      setHasError(true);
+      setShake(true);
+      setTimeout(() => setShake(false), 500);
+    } else if (pin.length < 4) {
+      setErrorMessage('Passcode must be 4 digits');
+      setHasError(true);
+      setShake(true);
+      setTimeout(() => setShake(false), 500);
+    } else {
+      setErrorMessage('Incorrect passcode. Please try again.');
+      setHasError(true);
+      setShake(true);
+      setTimeout(() => setShake(false), 500);
+      setPin('');
     }
-  };
+  }, [pin, onSuccess]);
 
-  const handleDelete = () => {
+  const handleDigit = useCallback((digit) => {
+    setPin(prev => {
+      if (prev.length < 4) {
+        const nextPin = prev + digit;
+        setHasError(false);
+        return nextPin;
+      }
+      return prev;
+    });
+  }, []);
+
+  const handleDelete = useCallback(() => {
     setPin(prev => prev.slice(0, -1));
     setHasError(false);
-  };
+  }, []);
 
-  const handleClear = () => {
+  const handleClear = useCallback(() => {
     setPin('');
     setHasError(false);
-  };
+  }, []);
+
+  // Physical laptop / desktop keyboard event listener
+  useEffect(() => {
+    if (!isOpen) {
+      setPin('');
+      setHasError(false);
+      setIsUnlocked(false);
+      return;
+    }
+
+    const handleKeyDown = (e) => {
+      // Numbers 0-9
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        handleDigit(e.key);
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        handleDelete();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        onCancel();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        handleUnlockAttempt();
+      } else if (e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        handleClear();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, handleDigit, handleDelete, handleClear, handleUnlockAttempt, onCancel]);
 
   if (!isOpen) return null;
 
@@ -50,11 +100,22 @@ export default function StaffAuthModal({ isOpen, onSuccess, onCancel }) {
         className={`pin-pad-card ${shake ? 'shake-animation' : ''}`} 
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
+        {/* Header with Interactive Keylocker Button */}
         <div className="pin-header">
-          <div className="pin-lock-icon">
-            <Lock size={22} color="#D4B886" />
-          </div>
+          <button 
+            type="button"
+            className={`pin-lock-btn ${isReady ? 'ready-to-unlock' : ''} ${isUnlocked ? 'unlocked' : ''}`}
+            onClick={handleUnlockAttempt}
+            title={isReady ? "Passcode correct! Click here to unlock" : "Click lock to submit passcode"}
+            id="keylocker-unlock-btn"
+          >
+            {isUnlocked || isReady ? (
+              <Unlock size={22} color={isUnlocked ? '#4ADE80' : '#D4B886'} />
+            ) : (
+              <Lock size={22} color="#D4B886" />
+            )}
+          </button>
+          
           <button className="pin-close-btn" onClick={onCancel} title="Back to Menu">
             <X size={20} />
           </button>
@@ -70,7 +131,7 @@ export default function StaffAuthModal({ isOpen, onSuccess, onCancel }) {
           {[0, 1, 2, 3].map(index => (
             <div 
               key={index} 
-              className={`pin-dot ${index < pin.length ? 'filled' : ''} ${hasError ? 'error' : ''}`}
+              className={`pin-dot ${index < pin.length ? 'filled' : ''} ${hasError ? 'error' : ''} ${isReady ? 'ready' : ''}`}
             />
           ))}
         </div>
@@ -79,11 +140,15 @@ export default function StaffAuthModal({ isOpen, onSuccess, onCancel }) {
         <div className="pin-status-message">
           {hasError ? (
             <span className="pin-error-text">
-              <AlertCircle size={14} /> Incorrect PIN. Please try again.
+              <AlertCircle size={14} /> {errorMessage || 'Incorrect passcode'}
+            </span>
+          ) : isReady ? (
+            <span className="pin-ready-text">
+              <Sparkles size={14} /> Passcode verified! Click Lock icon or Enter
             </span>
           ) : (
             <span className="pin-hint-text">
-              Enter 4-digit authorized passcode
+              Type on keyboard or tap keypad (Press Enter to submit)
             </span>
           )}
         </div>
@@ -93,6 +158,7 @@ export default function StaffAuthModal({ isOpen, onSuccess, onCancel }) {
           {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(num => (
             <button
               key={num}
+              type="button"
               className="pin-key-btn"
               onClick={() => handleDigit(num.toString())}
             >
@@ -100,11 +166,12 @@ export default function StaffAuthModal({ isOpen, onSuccess, onCancel }) {
             </button>
           ))}
           
-          <button className="pin-key-btn secondary-key" onClick={handleClear}>
+          <button type="button" className="pin-key-btn secondary-key" onClick={handleClear} title="Clear">
             C
           </button>
 
           <button 
+            type="button"
             className="pin-key-btn" 
             onClick={() => handleDigit('0')}
           >
@@ -112,6 +179,7 @@ export default function StaffAuthModal({ isOpen, onSuccess, onCancel }) {
           </button>
 
           <button 
+            type="button"
             className="pin-key-btn secondary-key" 
             onClick={handleDelete}
             title="Backspace"
@@ -120,8 +188,33 @@ export default function StaffAuthModal({ isOpen, onSuccess, onCancel }) {
           </button>
         </div>
 
+        {/* Dedicated Unlock / Submit Button */}
+        <button 
+          type="button"
+          className={`btn-submit-unlock ${isReady ? 'ready' : ''}`}
+          onClick={handleUnlockAttempt}
+          id="btn-submit-passcode"
+        >
+          {isUnlocked ? (
+            <>
+              <Check size={18} />
+              <span>Unlocking Dashboard...</span>
+            </>
+          ) : isReady ? (
+            <>
+              <Unlock size={18} />
+              <span>Click to Open Kitchen (Enter ↵)</span>
+            </>
+          ) : (
+            <>
+              <Lock size={16} />
+              <span>Unlock Dashboard (Enter ↵)</span>
+            </>
+          )}
+        </button>
+
         {/* Cancel Button */}
-        <button className="btn-cancel-pin" onClick={onCancel}>
+        <button type="button" className="btn-cancel-pin" onClick={onCancel}>
           Return to Customer Menu
         </button>
       </div>

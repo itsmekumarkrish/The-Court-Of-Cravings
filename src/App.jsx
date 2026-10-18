@@ -177,19 +177,6 @@ export default function App() {
               <p className="footer-title">THE COURT OF CRAVINGS</p>
               <p className="footer-sub">Diyanvi Hotel Branch • 100% Pure Veg</p>
             </div>
-
-            <div className="staff-access-box">
-              <button 
-                className="btn-staff-login"
-                onClick={() => navigateTo('kitchen')}
-                id="staff-portal-btn"
-                title="Protected Cafe Staff Access"
-              >
-                <Lock size={13} />
-                <span>Staff & Kitchen Portal</span>
-                <ArrowRight size={13} />
-              </button>
-            </div>
           </footer>
         </>
       )}
