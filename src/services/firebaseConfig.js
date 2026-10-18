@@ -5,6 +5,7 @@ import { getDatabase } from "firebase/database";
 export const firebaseConfig = {
   apiKey: "AIzaSyASrenC_btL0TKBTHLXiEmwxNKAfPoz50s",
   authDomain: "court-of-cravings.firebaseapp.com",
+  databaseURL: "https://court-of-cravings-default-rtdb.firebaseio.com",
   projectId: "court-of-cravings",
   storageBucket: "court-of-cravings.firebasestorage.app",
   messagingSenderId: "184522411039",
@@ -15,6 +16,6 @@ export const firebaseConfig = {
 // Initialize Firebase App
 export const app = initializeApp(firebaseConfig);
 
-// Initialize Realtime Database
-// Uses default database URL or project-configured database
-export const rtdb = getDatabase(app);
+// Initialize Realtime Database with explicit database URL
+export const rtdb = getDatabase(app, "https://court-of-cravings-default-rtdb.firebaseio.com");
+

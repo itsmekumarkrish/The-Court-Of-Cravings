@@ -171,6 +171,12 @@ export function subscribeToOrders(callback) {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(orderList));
           callback(orderList);
         }
+      } else {
+        // Realtime Database is freshly initialized/null; seed with initial orders
+        const current = getAllOrders();
+        if (current && current.length > 0) {
+          set(ordersRef, current).catch(err => console.warn('Firebase seed error:', err));
+        }
       }
     }, (err) => {
       console.warn('Realtime cloud listener note:', err.message);
