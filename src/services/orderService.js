@@ -31,6 +31,9 @@ const INITIAL_ORDERS = [
   }
 ];
 
+import { rtdb } from './firebaseConfig';
+import { ref, onValue, set } from 'firebase/database';
+
 let channel = null;
 try {
   if (typeof window !== 'undefined' && window.BroadcastChannel) {
@@ -61,6 +64,15 @@ export function saveOrders(orders) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
     if (channel) {
       channel.postMessage({ type: 'ORDERS_UPDATED', timestamp: Date.now() });
+    }
+    // Push real-time cloud update to Firebase
+    try {
+      const ordersRef = ref(rtdb, 'orders');
+      set(ordersRef, orders).catch(err => {
+        console.warn('Cloud DB sync note:', err.message);
+      });
+    } catch (fbErr) {
+      console.warn('Firebase write note:', fbErr);
     }
   } catch (err) {
     console.error('Failed to save orders', err);
@@ -140,15 +152,40 @@ export function subscribeToOrders(callback) {
     channel.onmessage = handleUpdate;
   }
 
-  window.addEventListener('storage', (e) => {
+  const handleStorage = (e) => {
     if (e.key === STORAGE_KEY) {
       handleUpdate();
     }
-  });
+  };
+  window.addEventListener('storage', handleStorage);
+
+  // Real-time Cloud listener from Firebase
+  let unsubscribeFirebase = null;
+  try {
+    const ordersRef = ref(rtdb, 'orders');
+    unsubscribeFirebase = onValue(ordersRef, (snapshot) => {
+      const val = snapshot.val();
+      if (val) {
+        const orderList = Array.isArray(val) ? val : Object.values(val);
+        if (orderList.length > 0) {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(orderList));
+          callback(orderList);
+        }
+      }
+    }, (err) => {
+      console.warn('Realtime cloud listener note:', err.message);
+    });
+  } catch (fbErr) {
+    console.warn('Firebase subscribe note:', fbErr);
+  }
 
   return () => {
     if (channel) {
       channel.onmessage = null;
+    }
+    window.removeEventListener('storage', handleStorage);
+    if (typeof unsubscribeFirebase === 'function') {
+      unsubscribeFirebase();
     }
   };
 }
