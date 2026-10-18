@@ -245,8 +245,10 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
                         <div key={dish.id} className="dish-item-card" id={`dish-${dish.id}`}>
                           <div className="dish-item-details">
                             <div>
-                              <span className="veg-symbol" title="100% Pure Veg"></span>
-                              <h5 className="dish-item-title">{dish.name}</h5>
+                              <div className="dish-title-row">
+                                <span className="veg-symbol" title="100% Pure Veg"></span>
+                                <h5 className="dish-item-title">{dish.name}</h5>
+                              </div>
                               <p className="dish-item-desc">{dish.description}</p>
                             </div>
                             <span className="dish-item-price">

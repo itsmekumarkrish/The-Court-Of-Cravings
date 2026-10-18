@@ -377,7 +377,13 @@ input, textarea, select {
   justify-content: space-between;
 }
 
-/* Green Veg Symbol */
+/* Green Veg Symbol on the Same Line as Food Title */
+.dish-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
 .veg-symbol {
   width: 14px;
   height: 14px;
@@ -386,7 +392,8 @@ input, textarea, select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 0.25rem;
+  flex-shrink: 0;
+  margin-bottom: 0;
 }
 
 .veg-symbol::after {
@@ -402,6 +409,7 @@ input, textarea, select {
   font-weight: 700;
   color: var(--color-espresso);
   line-height: 1.25;
+  margin: 0;
 }
 
 .dish-item-desc {
