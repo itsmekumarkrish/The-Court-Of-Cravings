@@ -3,9 +3,10 @@ import { RESTAURANTS } from '../data/menuData';
 import { 
   getAllOrders, updateOrderStatus, subscribeToOrders, 
   playNewOrderAlert, unlockAudio, playChime,
-  removeOrderFromKitchen, clearCompletedKitchenOrders
+  removeOrderFromKitchen, clearCompletedKitchenOrders,
+  VOICE_OPTIONS, getVoicePreference, setVoicePreference, speakNewOrder
 } from '../services/orderService';
-import { ChefHat, Volume2, VolumeX, ArrowLeft, RefreshCw, Sparkles, Clock, BarChart3, Trash2, CheckCheck, Receipt, Bell } from 'lucide-react';
+import { ChefHat, Volume2, VolumeX, ArrowLeft, RefreshCw, Sparkles, Clock, BarChart3, Trash2, CheckCheck, Receipt, Bell, Mic } from 'lucide-react';
 import ReceiptModal from './ReceiptModal';
 
 function formatTimeAgo(dateStr) {
@@ -29,6 +30,7 @@ export default function RestaurantDashboard({
 }) {
   const [orders, setOrders] = useState(() => getAllOrders());
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [selectedVoice, setSelectedVoice] = useState(() => getVoicePreference());
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState('Just now');
   const [receiptOrder, setReceiptOrder] = useState(null);
@@ -83,7 +85,7 @@ export default function RestaurantDashboard({
         if (soundEnabled) {
           const newest = [...newIncomingOrders].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0];
           if (newest) {
-            playNewOrderAlert(newest.id);
+            playNewOrderAlert(newest.id, selectedVoice);
           }
         }
       }
@@ -109,14 +111,30 @@ export default function RestaurantDashboard({
       unsubscribe();
       clearInterval(interval);
     };
-  }, [orders, soundEnabled]);
+  }, [orders, soundEnabled, selectedVoice]);
+
+  // Handle changing announcement voice
+  const handleVoiceChange = (e) => {
+    const newVoice = e.target.value;
+    setSelectedVoice(newVoice);
+    setVoicePreference(newVoice);
+    unlockAudio();
+    if (soundEnabled) {
+      if (newVoice === 'chime-only') {
+        playChime();
+      } else {
+        const voiceObj = VOICE_OPTIONS.find(v => v.id === newVoice);
+        const voiceLabel = voiceObj ? voiceObj.label.replace(/^[^\w]+/, '') : 'Voice updated';
+        speakNewOrder(`Voice set to ${voiceLabel}. New order received.`, newVoice);
+      }
+    }
+  };
 
   // Manual Sync button handler
   const handleManualSync = () => {
     setIsSyncing(true);
     const fresh = getAllOrders();
     setOrders(fresh);
-    prevOrderCountRef.current = fresh.length;
     setLastSyncTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
     
     setTimeout(() => {
@@ -181,7 +199,7 @@ export default function RestaurantDashboard({
               const next = !soundEnabled;
               setSoundEnabled(next);
               if (next) {
-                playNewOrderAlert();
+                playNewOrderAlert('101', selectedVoice);
               }
             }}
             className={`sound-speaker-btn ${soundEnabled ? 'active' : ''}`}
@@ -192,12 +210,30 @@ export default function RestaurantDashboard({
             <span>{soundEnabled ? 'Sound ON' : 'Muted'}</span>
           </button>
 
-          {/* 3b. Immediate Audio Test Button */}
+          {/* 3b. Announcement Voice Selector Dropdown */}
+          <div className="voice-selector-box" title="Change Announcement Voice & Accent">
+            <Mic size={12} style={{ color: 'var(--color-gold)', flexShrink: 0 }} />
+            <select
+              value={selectedVoice}
+              onChange={handleVoiceChange}
+              className="dash-voice-select"
+              id="dash-voice-select"
+              aria-label="Order Announcement Voice"
+            >
+              {VOICE_OPTIONS.map(opt => (
+                <option key={opt.id} value={opt.id} style={{ background: '#1C1917', color: '#FFFFFF' }}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 3c. Immediate Audio Test Button */}
           {soundEnabled && (
             <button
               onClick={() => {
                 unlockAudio();
-                playNewOrderAlert();
+                playNewOrderAlert('101', selectedVoice);
               }}
               className="dash-sync-btn"
               style={{ background: 'rgba(212, 184, 134, 0.18)', border: '1px solid var(--color-gold)', color: 'var(--color-gold)' }}

@@ -762,6 +762,42 @@ input, textarea, select {
   animation: spin 0.7s linear infinite;
 }
 
+/* Kitchen Announcement Voice Selector */
+.voice-selector-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(212, 184, 134, 0.35);
+  padding: 0.15rem 0.45rem 0.15rem 0.6rem;
+  border-radius: var(--radius-full);
+  transition: all 0.2s ease;
+}
+
+.voice-selector-box:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: var(--color-gold);
+}
+
+.dash-voice-select {
+  background: transparent;
+  border: none;
+  color: #FFFFFF;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  outline: none;
+  padding: 0.15rem 0.2rem;
+  font-family: inherit;
+}
+
+.dash-voice-select option {
+  background: #1C1917;
+  color: #FFFFFF;
+  padding: 0.5rem;
+}
+
+
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }

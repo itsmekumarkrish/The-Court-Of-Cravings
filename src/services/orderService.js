@@ -300,8 +300,50 @@ function playChimeNotes(ctx) {
   osc2.stop(now + 0.85);
 }
 
-// Speaker voice announcement: "New order received"
-export function speakNewOrder(text = 'New order received') {
+const VOICE_PREF_KEY = 'court_kitchen_voice_v1';
+
+export const VOICE_OPTIONS = [
+  { id: 'female-warm', label: '👩 Warm Female Voice' },
+  { id: 'indian-accent', label: '🇮🇳 Indian Accent (en-IN)' },
+  { id: 'male-friendly', label: '👨 Friendly Male Voice' },
+  { id: 'chime-only', label: '🔔 Chime Only (No Voice)' }
+];
+
+export function getVoicePreference() {
+  if (typeof window === 'undefined') return 'female-warm';
+  try {
+    return localStorage.getItem(VOICE_PREF_KEY) || 'female-warm';
+  } catch {
+    return 'female-warm';
+  }
+}
+
+export function setVoicePreference(voiceId) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(VOICE_PREF_KEY, voiceId);
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+// Pre-warm speech synthesis voices cache
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  try {
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.onvoiceschanged = () => {
+      window.speechSynthesis.getVoices();
+    };
+  } catch {
+    // Ignore
+  }
+}
+
+// Speaker voice announcement with multi-voice personality support
+export function speakNewOrder(text = 'New order received', forcedVoiceId = null) {
+  const chosenStyle = forcedVoiceId || getVoicePreference();
+  if (chosenStyle === 'chime-only') return; // Chime only, no voice announcement
+
   try {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       if (window.speechSynthesis.paused) {
@@ -310,19 +352,62 @@ export function speakNewOrder(text = 'New order received') {
       window.speechSynthesis.cancel();
       setTimeout(() => {
         const utterance = new SpeechSynthesisUtterance(text);
-        utterance.rate = 1.0;
-        utterance.pitch = 1.1;
-        utterance.volume = 1.0;
-        utterance.lang = 'en-US';
+        const voices = window.speechSynthesis.getVoices() || [];
 
-        const voices = window.speechSynthesis.getVoices();
-        if (voices && voices.length > 0) {
-          const enVoice = voices.find(v => v.lang.startsWith('en') && !v.name.includes('Bad'));
-          if (enVoice) utterance.voice = enVoice;
+        let selectedVoice = null;
+
+        if (chosenStyle === 'indian-accent') {
+          utterance.lang = 'en-IN';
+          utterance.pitch = 1.02;
+          utterance.rate = 0.95;
+          // Look for en-IN or Indian voice profiles
+          selectedVoice = voices.find(v => 
+            v.lang === 'en-IN' || 
+            v.name.toLowerCase().includes('india') || 
+            v.name.toLowerCase().includes('veena') || 
+            v.name.toLowerCase().includes('rishi') ||
+            v.name.toLowerCase().includes('priya')
+          );
+        } else if (chosenStyle === 'male-friendly') {
+          utterance.lang = 'en-US';
+          utterance.pitch = 0.92;
+          utterance.rate = 1.0;
+          // Look for male voices
+          selectedVoice = voices.find(v => 
+            v.name.toLowerCase().includes('alex') || 
+            v.name.toLowerCase().includes('daniel') || 
+            v.name.toLowerCase().includes('male') || 
+            v.name.toLowerCase().includes('david') || 
+            v.name.toLowerCase().includes('george')
+          );
+        } else {
+          // female-warm
+          utterance.lang = 'en-US';
+          utterance.pitch = 1.15;
+          utterance.rate = 1.0;
+          // Look for warm female voices
+          selectedVoice = voices.find(v => 
+            v.name.toLowerCase().includes('samantha') || 
+            v.name.toLowerCase().includes('victoria') || 
+            v.name.toLowerCase().includes('karen') || 
+            v.name.toLowerCase().includes('female') || 
+            v.name.toLowerCase().includes('natural') || 
+            (v.lang.startsWith('en') && v.name.includes('Google'))
+          );
         }
 
+        // Fallback to any English voice
+        if (!selectedVoice && voices.length > 0) {
+          selectedVoice = voices.find(v => v.lang.startsWith('en')) || voices[0];
+        }
+
+        if (selectedVoice) {
+          utterance.voice = selectedVoice;
+        }
+
+        utterance.volume = 1.0;
         window.speechSynthesis.speak(utterance);
-      }, 60);
+      }, 70);
     }
   } catch (err) {
     console.warn('Speech synthesis note:', err);
@@ -330,13 +415,13 @@ export function speakNewOrder(text = 'New order received') {
 }
 
 // Chime + Speaker Voice Alert
-export function playNewOrderAlert(orderToken = null) {
+export function playNewOrderAlert(orderToken = null, forcedVoiceId = null) {
   unlockAudio();
   playChime();
   setTimeout(() => {
     const phrase = orderToken 
       ? `New order received. Token number ${orderToken}.` 
       : 'New order received.';
-    speakNewOrder(phrase);
+    speakNewOrder(phrase, forcedVoiceId);
   }, 400);
 }
