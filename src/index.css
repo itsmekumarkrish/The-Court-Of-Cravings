@@ -377,39 +377,43 @@ input, textarea, select {
   justify-content: space-between;
 }
 
-/* Green Veg Symbol on the Same Line as Food Title */
+/* Authentic FSSAI Green Veg Icon & Title Row */
 .dish-title-row {
   display: flex;
-  align-items: center;
-  gap: 0.35rem;
+  align-items: flex-start;
+  gap: 7px;
 }
 
 .veg-symbol {
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid var(--veg-green);
-  border-radius: 2px;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid #16A34A;
+  border-radius: 3px;
+  background: #FFFFFF;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  margin-bottom: 0;
+  margin-top: 2px;
+  box-sizing: border-box;
 }
 
 .veg-symbol::after {
   content: '';
   width: 6px;
   height: 6px;
-  background: var(--veg-green);
+  background: #16A34A;
   border-radius: 50%;
+  display: block;
 }
 
 .dish-item-title {
-  font-size: 0.92rem;
+  font-size: 0.95rem;
   font-weight: 700;
   color: var(--color-espresso);
   line-height: 1.25;
   margin: 0;
+  flex: 1;
 }
 
 .dish-item-desc {
