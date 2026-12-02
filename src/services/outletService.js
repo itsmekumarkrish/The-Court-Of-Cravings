@@ -1,0 +1,335 @@
+// outletService.js - Parent Company (Myfoodcart) & Multi-Outlet registry synced via Firebase RTDB
+
+import { rtdb, normalizeCloudWriteError } from './firebaseConfig';
+import { ref, onValue, set, update, remove, get } from 'firebase/database';
+
+const OUTLETS_STORAGE_KEY = 'coc_master_outlets_v1';
+const COMPANY_STORAGE_KEY = 'coc_master_company_v1';
+const OUTLETS_CHANNEL_NAME = 'coc_outlets_channel_v1';
+
+export const DEFAULT_COMPANY_CONFIG = {
+  companyName: 'Myfoodcart',
+  masterPassword: 'SyedDhanush@143',
+  companyLogo: '/myfoodcart-square.jpg'
+};
+
+export const PRIMARY_OUTLET = {
+  id: 'court-diyanvi',
+  name: 'The Court Of Cravings',
+  shortName: 'The Court Of Cravings',
+  tagline: '100% Pure Veg Cafe',
+  branchName: '',
+  currency: '₹',
+  logo: '/logo.png',
+  logoWhite: '/logo-white.png',
+  staffPin: '37004677',
+  takeOrderPin: '2020',
+  hasCocHd: true,
+  isPrimary: true,
+  isActive: true
+};
+
+let outletChannel = null;
+try {
+  if (typeof window !== 'undefined' && window.BroadcastChannel) {
+    outletChannel = new BroadcastChannel(OUTLETS_CHANNEL_NAME);
+  }
+} catch {
+  // Ignore BroadcastChannel unavailability
+}
+
+function normalizeCompanyConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const rawName = String(src.companyName || '').trim();
+  const resolvedName = !rawName || rawName === 'HOAS' ? DEFAULT_COMPANY_CONFIG.companyName : rawName;
+  const rawLogo = src.companyLogo !== undefined ? String(src.companyLogo || '').trim() : '';
+  const resolvedLogo = !rawLogo || rawLogo === '/hoas-logo.jpg' ? DEFAULT_COMPANY_CONFIG.companyLogo : rawLogo;
+  return {
+    companyName: resolvedName,
+    masterPassword: String(src.masterPassword || DEFAULT_COMPANY_CONFIG.masterPassword).trim() || DEFAULT_COMPANY_CONFIG.masterPassword,
+    companyLogo: resolvedLogo
+  };
+}
+
+function normalizeOutletsMap(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const list = [
+    {
+      ...PRIMARY_OUTLET,
+      ...(src[PRIMARY_OUTLET.id] || {}),
+      id: PRIMARY_OUTLET.id,
+      takeOrderPin: src[PRIMARY_OUTLET.id]?.takeOrderPin || PRIMARY_OUTLET.takeOrderPin,
+      hasCocHd: true,
+      isPrimary: true,
+      isActive: src[PRIMARY_OUTLET.id]?.isActive !== false
+    }
+  ];
+
+  Object.entries(src).forEach(([key, val]) => {
+    if (key === PRIMARY_OUTLET.id || !val || typeof val !== 'object') return;
+    list.push({
+      id: val.id || key,
+      name: String(val.name || 'Unnamed Outlet').trim(),
+      shortName: String(val.shortName || val.name || 'Outlet').trim(),
+      tagline: String(val.tagline || '100% Pure Veg').trim(),
+      branchName: String(val.branchName || '').trim(),
+      currency: val.currency || '₹',
+      logo: val.logo || '',
+      logoWhite: val.logoWhite || val.logo || '',
+      staffPin: String(val.staffPin || '1234').trim(),
+      hasCocHd: false,
+      isPrimary: false,
+      isActive: val.isActive !== false,
+      createdAt: val.createdAt || ''
+    });
+  });
+
+  return list;
+}
+
+export function getCompanyConfig() {
+  if (typeof window === 'undefined') return { ...DEFAULT_COMPANY_CONFIG };
+  try {
+    const raw = localStorage.getItem(COMPANY_STORAGE_KEY);
+    return raw ? normalizeCompanyConfig(JSON.parse(raw)) : { ...DEFAULT_COMPANY_CONFIG };
+  } catch {
+    return { ...DEFAULT_COMPANY_CONFIG };
+  }
+}
+
+export function getOutlets({ includeInactive = true } = {}) {
+  if (typeof window === 'undefined') return [PRIMARY_OUTLET];
+  let list = [PRIMARY_OUTLET];
+  try {
+    const raw = localStorage.getItem(OUTLETS_STORAGE_KEY);
+    if (raw) {
+      list = normalizeOutletsMap(JSON.parse(raw));
+    }
+  } catch {
+    list = [PRIMARY_OUTLET];
+  }
+  return includeInactive ? list : list.filter(o => o.isActive !== false);
+}
+
+export function getOutletById(outletId) {
+  const all = getOutlets({ includeInactive: true });
+  return all.find(o => o.id === outletId) || all[0] || PRIMARY_OUTLET;
+}
+
+function broadcastOutletUpdate(type) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('coc-outlets-updated'));
+  if (outletChannel) {
+    outletChannel.postMessage({ type, timestamp: Date.now() });
+  }
+}
+
+function persistLocalOutlets(mapObj) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(OUTLETS_STORAGE_KEY, JSON.stringify(mapObj || {}));
+  } catch {
+    // Ignore storage issues
+  }
+  broadcastOutletUpdate('OUTLETS_UPDATED');
+}
+
+function persistLocalCompany(configObj) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(COMPANY_STORAGE_KEY, JSON.stringify(normalizeCompanyConfig(configObj)));
+  } catch {
+    // Ignore storage issues
+  }
+  broadcastOutletUpdate('COMPANY_UPDATED');
+}
+
+export function subscribeToCompanyAndOutlets(onOutletsChange, onCompanyChange = () => {}) {
+  const handleLocal = () => {
+    onOutletsChange(getOutlets({ includeInactive: true }));
+    onCompanyChange(getCompanyConfig());
+  };
+
+  if (outletChannel) {
+    outletChannel.onmessage = handleLocal;
+  }
+  window.addEventListener('storage', handleLocal);
+  window.addEventListener('coc-outlets-updated', handleLocal);
+
+  let unsubOutlets = null;
+  let unsubCompany = null;
+  try {
+    unsubOutlets = onValue(ref(rtdb, 'outlets'), (snap) => {
+      const val = snap.val() || {};
+      try {
+        localStorage.setItem(OUTLETS_STORAGE_KEY, JSON.stringify(val));
+      } catch {
+        // Ignore storage issues
+      }
+      onOutletsChange(normalizeOutletsMap(val));
+    });
+    unsubCompany = onValue(ref(rtdb, 'companyConfig'), (snap) => {
+      const val = snap.val() || {};
+      const norm = normalizeCompanyConfig(val);
+      try {
+        localStorage.setItem(COMPANY_STORAGE_KEY, JSON.stringify(norm));
+      } catch {
+        // Ignore storage issues
+      }
+      onCompanyChange(norm);
+    });
+  } catch (err) {
+    console.warn('Company/outlet listener note:', err);
+  }
+
+  return () => {
+    if (outletChannel) outletChannel.onmessage = null;
+    window.removeEventListener('storage', handleLocal);
+    window.removeEventListener('coc-outlets-updated', handleLocal);
+    if (typeof unsubOutlets === 'function') unsubOutlets();
+    if (typeof unsubCompany === 'function') unsubCompany();
+  };
+}
+
+export async function syncCompanyAndOutletsFromCloud() {
+  try {
+    const [outletsSnap, companySnap] = await Promise.all([
+      get(ref(rtdb, 'outlets')),
+      get(ref(rtdb, 'companyConfig'))
+    ]);
+    const outletsVal = outletsSnap.val() || {};
+    const companyVal = companySnap.val() || {};
+    persistLocalOutlets(outletsVal);
+    persistLocalCompany(companyVal);
+    return {
+      outlets: normalizeOutletsMap(outletsVal),
+      company: normalizeCompanyConfig(companyVal)
+    };
+  } catch (err) {
+    console.warn('Outlet cloud sync note:', err);
+    return {
+      outlets: getOutlets({ includeInactive: true }),
+      company: getCompanyConfig()
+    };
+  }
+}
+
+export async function updateCompanyConfig({ companyName, masterPassword, companyLogo }) {
+  const current = getCompanyConfig();
+  const next = normalizeCompanyConfig({
+    companyName: companyName !== undefined ? companyName : current.companyName,
+    masterPassword: masterPassword !== undefined ? masterPassword : current.masterPassword,
+    companyLogo: companyLogo !== undefined ? companyLogo : current.companyLogo
+  });
+  try {
+    await set(ref(rtdb, 'companyConfig'), next);
+  } catch (err) {
+    throw normalizeCloudWriteError(err);
+  }
+  persistLocalCompany(next);
+  return next;
+}
+
+function slugifyOutletId(name) {
+  const base = String(name || 'outlet')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 22) || 'outlet';
+  const suffix = Math.floor(1000 + Math.random() * 9000);
+  return `${base}-${suffix}`;
+}
+
+function getRawOutletsMap() {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(OUTLETS_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function createOutlet({
+  name,
+  tagline = 'Fresh Kitchen & Cafe',
+  staffPin = '1234',
+  logo = '',
+  currency = '₹'
+}) {
+  const cleanName = String(name || '').trim();
+  const cleanPin = String(staffPin || '').replace(/\D/g, '');
+  if (!cleanName) throw new Error('Please enter the new outlet name.');
+  if (cleanPin.length < 4) throw new Error('Staff PIN must be at least 4 digits.');
+
+  const id = slugifyOutletId(cleanName);
+  const newOutlet = {
+    id,
+    name: cleanName,
+    shortName: cleanName,
+    tagline: String(tagline || 'Fresh Kitchen & Cafe').trim(),
+    branchName: '',
+    currency: currency || '₹',
+    logo: logo || '',
+    logoWhite: logo || '',
+    staffPin: cleanPin,
+    hasCocHd: false,
+    isPrimary: false,
+    isActive: true,
+    createdAt: new Date().toISOString()
+  };
+
+  try {
+    await set(ref(rtdb, `outlets/${id}`), newOutlet);
+  } catch (err) {
+    throw normalizeCloudWriteError(err);
+  }
+  const map = getRawOutletsMap();
+  map[id] = newOutlet;
+  persistLocalOutlets(map);
+  return newOutlet;
+}
+
+export async function updateOutlet(outletId, patch) {
+  if (!outletId) throw new Error('Missing outlet ID.');
+  const existing = getOutletById(outletId);
+  const cleanPin = patch.staffPin !== undefined
+    ? String(patch.staffPin).replace(/\D/g, '')
+    : existing.staffPin;
+  if (cleanPin.length < 4) throw new Error('Staff PIN must be at least 4 digits.');
+
+  const updated = {
+    ...existing,
+    ...patch,
+    id: outletId,
+    shortName: String(patch.name || existing.name).trim(),
+    staffPin: cleanPin,
+    hasCocHd: outletId === PRIMARY_OUTLET.id,
+    isPrimary: outletId === PRIMARY_OUTLET.id,
+    updatedAt: new Date().toISOString()
+  };
+
+  try {
+    await update(ref(rtdb, `outlets/${outletId}`), updated);
+  } catch (err) {
+    throw normalizeCloudWriteError(err);
+  }
+  const map = getRawOutletsMap();
+  map[outletId] = updated;
+  persistLocalOutlets(map);
+  return updated;
+}
+
+export async function deleteOutlet(outletId) {
+  if (!outletId || outletId === PRIMARY_OUTLET.id) {
+    throw new Error('The primary outlet cannot be deleted.');
+  }
+  try {
+    await remove(ref(rtdb, `outlets/${outletId}`));
+  } catch (err) {
+    throw normalizeCloudWriteError(err);
+  }
+  const map = getRawOutletsMap();
+  delete map[outletId];
+  persistLocalOutlets(map);
+}

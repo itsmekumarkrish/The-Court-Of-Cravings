@@ -1,38 +1,28 @@
-// orderService.js - Order management for The Court Of Cravings (Diyanvi Hotel Branch)
+// orderService.js - Per-outlet isolated order management for Myfoodcart outlets
 
-const STORAGE_KEY = 'court_of_cravings_orders_v3';
-const CHANNEL_NAME = 'court_of_cravings_channel_v3';
+const PRIMARY_OUTLET_ID = 'court-diyanvi';
+const STORAGE_KEY = 'court_of_cravings_orders_v4';
+const OUTLET_STORAGE_PREFIX = 'mfc_outlet_orders_v1_';
+const LEGACY_STORAGE_KEYS = ['court_of_cravings_orders_v3'];
+const CHANNEL_NAME = 'court_of_cravings_channel_v4';
 
-const INITIAL_ORDERS = [
-  {
-    id: '101',
-    restaurantId: 'court-diyanvi',
-    status: 'new', // 'new' | 'preparing' | 'ready' | 'completed'
-    createdAt: new Date(Date.now() - 4 * 60 * 1000).toISOString(),
-    notes: '',
-    items: [
-      { id: 'mg-3', name: 'Corn Cheese Maggi', price: 89, quantity: 2 },
-      { id: 'tc-1', name: 'Tea', price: 15, quantity: 2 },
-      { id: 'fr-3', name: 'Loaded Cheese Fries', price: 99, quantity: 1 }
-    ],
-    totalAmount: 307
-  },
-  {
-    id: '102',
-    restaurantId: 'court-diyanvi',
-    status: 'preparing',
-    createdAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
-    notes: '',
-    items: [
-      { id: 'bg-1', name: 'Aloo Tikki Burgers', price: 89, quantity: 1 },
-      { id: 'mj-1', name: 'Virgin Mojito', price: 69, quantity: 1 }
-    ],
-    totalAmount: 158
-  }
-];
+const INITIAL_ORDERS = [];
 
 import { rtdb } from './firebaseConfig';
-import { ref, onValue, set } from 'firebase/database';
+import { ref, onValue, set, update, remove, get } from 'firebase/database';
+
+function getStorageKey(outletId = null) {
+  return outletId ? `${OUTLET_STORAGE_PREFIX}${outletId}` : STORAGE_KEY;
+}
+
+function getOrderFirebasePath(order) {
+  if (order?._fbPath) return order._fbPath;
+  const key = order?._fbKey || order?.id;
+  if (order?.restaurantId && order.restaurantId !== PRIMARY_OUTLET_ID) {
+    return `orders/byOutlet/${order.restaurantId}/${key}`;
+  }
+  return `orders/${key}`;
+}
 
 let channel = null;
 try {
@@ -43,12 +33,101 @@ try {
   // Fallback
 }
 
-export function getAllOrders() {
+let lastSyncStatus = 'connecting'; // 'connecting' | 'connected' | 'permission_denied' | 'error'
+const syncStatusListeners = new Set();
+
+function notifySyncStatus(status) {
+  lastSyncStatus = status;
+  syncStatusListeners.forEach(fn => {
+    try {
+      fn(status);
+    } catch {
+      // Ignore listener errors
+    }
+  });
+}
+
+export function getSyncStatus() {
+  return lastSyncStatus;
+}
+
+export function subscribeToSyncStatus(listener) {
+  syncStatusListeners.add(listener);
+  listener(lastSyncStatus);
+  return () => syncStatusListeners.delete(listener);
+}
+
+function normalizeFirebaseOrders(val, scopeOutletId = null) {
+  if (!val) return [];
+  if (Array.isArray(val)) {
+    return val
+      .map((item, idx) => (item && typeof item === 'object'
+        ? {
+            ...item,
+            _fbKey: item._fbKey || String(idx),
+            _fbPath: item._fbPath || `orders/${item._fbKey || idx}`
+          }
+        : null))
+      .filter(Boolean);
+  }
+
+  // Direct subscription to /orders/byOutlet/<outletId>
+  if (scopeOutletId && scopeOutletId !== PRIMARY_OUTLET_ID) {
+    return Object.entries(val)
+      .map(([key, item]) => (item && typeof item === 'object'
+        ? {
+            ...item,
+            restaurantId: item.restaurantId || scopeOutletId,
+            _fbKey: key,
+            _fbPath: `orders/byOutlet/${scopeOutletId}/${key}`
+          }
+        : null))
+      .filter(Boolean);
+  }
+
+  // Root /orders snapshot (contains legacy flat entries + orders/byOutlet/<outletId>/*)
+  const list = [];
+  Object.entries(val).forEach(([key, item]) => {
+    if (!item || typeof item !== 'object') return;
+    if (key === 'byOutlet') {
+      Object.entries(item).forEach(([outId, outOrders]) => {
+        if (!outOrders || typeof outOrders !== 'object') return;
+        Object.entries(outOrders).forEach(([fbKey, orderItem]) => {
+          if (orderItem && typeof orderItem === 'object') {
+            list.push({
+              ...orderItem,
+              restaurantId: orderItem.restaurantId || outId,
+              _fbKey: fbKey,
+              _fbPath: `orders/byOutlet/${outId}/${fbKey}`
+            });
+          }
+        });
+      });
+      return;
+    }
+    if (Array.isArray(item.items) || item.id) {
+      list.push({
+        ...item,
+        _fbKey: key,
+        _fbPath: `orders/${key}`
+      });
+    }
+  });
+
+  if (scopeOutletId === PRIMARY_OUTLET_ID) {
+    return list.filter(o => o.restaurantId === PRIMARY_OUTLET_ID);
+  }
+  return list;
+}
+
+export function getAllOrders(outletId = null) {
   if (typeof window === 'undefined') return INITIAL_ORDERS;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    LEGACY_STORAGE_KEYS.forEach(oldKey => localStorage.removeItem(oldKey));
+    const storageKey = getStorageKey(outletId);
+    const raw = localStorage.getItem(storageKey);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_ORDERS));
+      localStorage.setItem(storageKey, JSON.stringify(INITIAL_ORDERS));
       return INITIAL_ORDERS;
     }
     return JSON.parse(raw);
@@ -58,34 +137,103 @@ export function getAllOrders() {
   }
 }
 
+function persistLocalOrders(orders, outletId = null) {
+  if (typeof window === 'undefined') return;
+  const storageKey = getStorageKey(outletId);
+  localStorage.setItem(storageKey, JSON.stringify(orders));
+  window.dispatchEvent(new CustomEvent('coc-orders-updated'));
+  if (channel) {
+    channel.postMessage({ type: 'ORDERS_UPDATED', outletId: outletId || 'all', timestamp: Date.now() });
+  }
+}
+
+function mirrorUpdateToAllOrdersStore(updatedOrder, removedId = null) {
+  if (typeof window === 'undefined') return;
+  try {
+    const rawAll = localStorage.getItem(STORAGE_KEY);
+    if (!rawAll) return;
+    const allList = JSON.parse(rawAll);
+    if (!Array.isArray(allList)) return;
+    let nextAll;
+    if (removedId) {
+      nextAll = allList.filter(o => o.id !== removedId || (updatedOrder && o.restaurantId !== updatedOrder.restaurantId));
+    } else if (updatedOrder) {
+      const exists = allList.some(o => o.id === updatedOrder.id && o.restaurantId === updatedOrder.restaurantId);
+      nextAll = exists
+        ? allList.map(o => (o.id === updatedOrder.id && o.restaurantId === updatedOrder.restaurantId ? updatedOrder : o))
+        : [updatedOrder, ...allList];
+    } else {
+      return;
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(nextAll));
+  } catch {
+    // Ignore cache mirror failure
+  }
+}
+
 export function saveOrders(orders) {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
-    if (channel) {
-      channel.postMessage({ type: 'ORDERS_UPDATED', timestamp: Date.now() });
-    }
-    // Push real-time cloud update to Firebase
-    try {
-      const ordersRef = ref(rtdb, 'orders');
-      set(ordersRef, orders).catch(err => {
+    persistLocalOrders(orders);
+    // Push full map keyed by _fbKey or id when bulk-saving
+    const payload = {};
+    orders.forEach(o => {
+      const key = o._fbKey || o.id;
+      payload[key] = { ...o, _fbKey: key };
+    });
+    set(ref(rtdb, 'orders'), payload)
+      .then(() => notifySyncStatus('connected'))
+      .catch(err => {
         console.warn('Cloud DB sync note:', err.message);
+        if (err.message?.toLowerCase().includes('permission_denied')) {
+          notifySyncStatus('permission_denied');
+        }
       });
-    } catch (fbErr) {
-      console.warn('Firebase write note:', fbErr);
-    }
   } catch (err) {
     console.error('Failed to save orders', err);
   }
 }
 
-export function placeOrder({ restaurantId = 'court-diyanvi', items, totalAmount, notes = '' }) {
-  const currentOrders = getAllOrders();
-  const nextToken = Math.floor(100 + Math.random() * 900);
+export function isHDOrder(order) {
+  return order?.orderType === 'hd';
+}
+
+export function placeOrder({
+  restaurantId = PRIMARY_OUTLET_ID,
+  items,
+  totalAmount,
+  notes = '',
+  orderType = 'regular',
+  paymentMethod = null,
+  status = null,
+  dismissedFromKitchen = false,
+  orderSource = 'qr',
+  skipKitchenAutoPrint = false
+}) {
+  const currentOrders = getAllOrders(restaurantId);
+  const activeIds = new Set(currentOrders.map(o => o.id));
+  let nextToken = Math.floor(100 + Math.random() * 900);
+  let attempts = 0;
+  while (activeIds.has(String(nextToken)) && attempts < 50) {
+    nextToken = Math.floor(100 + Math.random() * 900);
+    attempts++;
+  }
+
+  const fbKey = `${Date.now()}_${nextToken}`;
+  const fbPath = `orders/byOutlet/${restaurantId}/${fbKey}`;
+  const isHd = orderType === 'hd';
+  const resolvedStatus = status || (isHd ? 'completed' : 'new');
   const newOrder = {
     id: `${nextToken}`,
+    _fbKey: fbKey,
+    _fbPath: fbPath,
     restaurantId,
-    status: 'new',
+    orderType: isHd ? 'hd' : 'regular',
+    orderSource,
+    status: resolvedStatus,
+    ...(dismissedFromKitchen ? { dismissedFromKitchen: true } : {}),
+    ...(skipKitchenAutoPrint ? { skipKitchenAutoPrint: true } : {}),
+    ...(paymentMethod === 'cash' || paymentMethod === 'upi' ? { paymentMethod } : {}),
     createdAt: new Date().toISOString(),
     notes: notes.trim(),
     items,
@@ -93,59 +241,140 @@ export function placeOrder({ restaurantId = 'court-diyanvi', items, totalAmount,
   };
 
   const updated = [newOrder, ...currentOrders];
-  saveOrders(updated);
+  persistLocalOrders(updated, restaurantId);
+  mirrorUpdateToAllOrdersStore(newOrder);
+
+  // Write ONLY inside this outlet's dedicated Firebase branch
+  set(ref(rtdb, fbPath), newOrder)
+    .then(() => notifySyncStatus('connected'))
+    .catch(err => {
+      console.warn('Cloud DB order write note:', err.message);
+      if (err.message?.toLowerCase().includes('permission_denied')) {
+        notifySyncStatus('permission_denied');
+      }
+    });
+
   playChime();
   return newOrder;
 }
 
-export function updateOrderStatus(orderId, newStatus) {
-  const currentOrders = getAllOrders();
+function patchOrderFields(orderId, patch, warnLabel = 'Cloud order update note:', outletId = null) {
+  const currentOrders = getAllOrders(outletId);
+  let targetOrder = null;
   const updated = currentOrders.map(order => {
-    if (order.id === orderId) {
-      return { ...order, status: newStatus };
+    if (order.id === orderId && (!outletId || order.restaurantId === outletId)) {
+      targetOrder = { ...order, ...patch };
+      return targetOrder;
     }
     return order;
   });
-  saveOrders(updated);
-}
+  persistLocalOrders(updated, outletId);
 
-export function removeOrderFromKitchen(orderId) {
-  const currentOrders = getAllOrders();
-  const updated = currentOrders.map(order => {
-    if (order.id === orderId) {
-      return { ...order, dismissedFromKitchen: true };
+  if (targetOrder) {
+    mirrorUpdateToAllOrdersStore(targetOrder);
+    if (!outletId && targetOrder.restaurantId) {
+      const scopedOrders = getAllOrders(targetOrder.restaurantId).map(o =>
+        o.id === orderId ? { ...o, ...patch } : o
+      );
+      persistLocalOrders(scopedOrders, targetOrder.restaurantId);
     }
-    return order;
-  });
-  saveOrders(updated);
+    const fbPath = getOrderFirebasePath(targetOrder);
+    update(ref(rtdb, fbPath), patch)
+      .then(() => notifySyncStatus('connected'))
+      .catch(err => {
+        console.warn(warnLabel, err.message);
+        if (err.message?.toLowerCase().includes('permission_denied')) {
+          notifySyncStatus('permission_denied');
+        }
+      });
+  }
 }
 
-export function clearCompletedKitchenOrders(restaurantId = 'court-diyanvi') {
-  const currentOrders = getAllOrders();
+export function updateOrderStatus(orderId, newStatus, outletId = null) {
+  patchOrderFields(orderId, { status: newStatus }, 'Cloud status update note:', outletId);
+}
+
+export function updateOrderPaymentMethod(orderId, paymentMethod, outletId = null) {
+  patchOrderFields(orderId, { paymentMethod }, 'Cloud payment update note:', outletId);
+}
+
+export function removeOrderFromKitchen(orderId, outletId = null) {
+  patchOrderFields(orderId, { dismissedFromKitchen: true }, 'Cloud dismiss note:', outletId);
+}
+
+export function clearCompletedKitchenOrders(restaurantId = PRIMARY_OUTLET_ID) {
+  const currentOrders = getAllOrders(restaurantId);
+  const patchUpdates = {};
   const updated = currentOrders.map(order => {
     if (order.restaurantId === restaurantId && order.status === 'completed') {
-      return { ...order, dismissedFromKitchen: true };
+      const next = { ...order, dismissedFromKitchen: true };
+      const relPath = getOrderFirebasePath(order).replace(/^orders\//, '');
+      patchUpdates[`${relPath}/dismissedFromKitchen`] = true;
+      return next;
     }
     return order;
   });
-  saveOrders(updated);
+  persistLocalOrders(updated, restaurantId);
+
+  if (Object.keys(patchUpdates).length > 0) {
+    update(ref(rtdb, 'orders'), patchUpdates)
+      .then(() => notifySyncStatus('connected'))
+      .catch(err => console.warn('Cloud clear completed note:', err.message));
+  }
 }
 
-export function deleteOrder(orderId) {
-  const currentOrders = getAllOrders();
-  const filtered = currentOrders.filter(order => order.id !== orderId);
-  saveOrders(filtered);
+export function deleteOrder(orderId, outletId = null) {
+  const currentOrders = getAllOrders(outletId);
+  const target = currentOrders.find(order => order.id === orderId && (!outletId || order.restaurantId === outletId));
+  const filtered = currentOrders.filter(order => !(order.id === orderId && (!outletId || order.restaurantId === outletId)));
+  persistLocalOrders(filtered, outletId);
+
+  if (target) {
+    mirrorUpdateToAllOrdersStore(target, orderId);
+    if (!outletId && target.restaurantId) {
+      const scopedFiltered = getAllOrders(target.restaurantId).filter(o => o.id !== orderId);
+      persistLocalOrders(scopedFiltered, target.restaurantId);
+    }
+    const fbPath = getOrderFirebasePath(target);
+    remove(ref(rtdb, fbPath))
+      .then(() => notifySyncStatus('connected'))
+      .catch(err => console.warn('Cloud delete note:', err.message));
+  }
 }
 
 export function clearOrdersForRestaurant(restaurantId) {
   const currentOrders = getAllOrders();
   const filtered = currentOrders.filter(o => o.restaurantId !== restaurantId);
   saveOrders(filtered);
+  persistLocalOrders([], restaurantId);
 }
 
-export function subscribeToOrders(callback) {
+export async function syncOrdersFromCloud(outletId = null) {
+  try {
+    const dbRef = outletId && outletId !== PRIMARY_OUTLET_ID
+      ? ref(rtdb, `orders/byOutlet/${outletId}`)
+      : ref(rtdb, 'orders');
+    const snapshot = await get(dbRef);
+    notifySyncStatus('connected');
+    const val = snapshot.val();
+    const orderList = val ? normalizeFirebaseOrders(val, outletId) : [];
+    persistLocalOrders(orderList, outletId);
+    return orderList;
+  } catch (err) {
+    console.warn('Manual cloud sync note:', err.message);
+    if (err.message?.toLowerCase().includes('permission_denied')) {
+      notifySyncStatus('permission_denied');
+    } else {
+      notifySyncStatus('error');
+    }
+    return getAllOrders(outletId);
+  }
+}
+
+export function subscribeToOrders(callback, outletId = null) {
+  const storageKey = getStorageKey(outletId);
   const handleUpdate = () => {
-    callback(getAllOrders());
+    callback(getAllOrders(outletId));
   };
 
   if (channel) {
@@ -153,36 +382,36 @@ export function subscribeToOrders(callback) {
   }
 
   const handleStorage = (e) => {
-    if (e.key === STORAGE_KEY) {
+    if (e.key === storageKey) {
       handleUpdate();
     }
   };
   window.addEventListener('storage', handleStorage);
+  window.addEventListener('coc-orders-updated', handleUpdate);
 
-  // Real-time Cloud listener from Firebase
+  // Real-time Cloud listener scoped strictly to this outlet when outletId is set
   let unsubscribeFirebase = null;
   try {
-    const ordersRef = ref(rtdb, 'orders');
+    const ordersRef = outletId && outletId !== PRIMARY_OUTLET_ID
+      ? ref(rtdb, `orders/byOutlet/${outletId}`)
+      : ref(rtdb, 'orders');
     unsubscribeFirebase = onValue(ordersRef, (snapshot) => {
+      notifySyncStatus('connected');
       const val = snapshot.val();
-      if (val) {
-        const orderList = Array.isArray(val) ? val : Object.values(val);
-        if (orderList.length > 0) {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(orderList));
-          callback(orderList);
-        }
-      } else {
-        // Realtime Database is freshly initialized/null; seed with initial orders
-        const current = getAllOrders();
-        if (current && current.length > 0) {
-          set(ordersRef, current).catch(err => console.warn('Firebase seed error:', err));
-        }
-      }
+      const orderList = val ? normalizeFirebaseOrders(val, outletId) : [];
+      localStorage.setItem(storageKey, JSON.stringify(orderList));
+      callback(orderList);
     }, (err) => {
       console.warn('Realtime cloud listener note:', err.message);
+      if (err.message?.toLowerCase().includes('permission_denied')) {
+        notifySyncStatus('permission_denied');
+      } else {
+        notifySyncStatus('error');
+      }
     });
   } catch (fbErr) {
     console.warn('Firebase subscribe note:', fbErr);
+    notifySyncStatus('error');
   }
 
   return () => {
@@ -190,6 +419,7 @@ export function subscribeToOrders(callback) {
       channel.onmessage = null;
     }
     window.removeEventListener('storage', handleStorage);
+    window.removeEventListener('coc-orders-updated', handleUpdate);
     if (typeof unsubscribeFirebase === 'function') {
       unsubscribeFirebase();
     }
@@ -303,10 +533,10 @@ function playChimeNotes(ctx) {
 const VOICE_PREF_KEY = 'court_kitchen_voice_v1';
 
 export const VOICE_OPTIONS = [
-  { id: 'female-warm', label: '👩 Warm Female Voice' },
-  { id: 'indian-accent', label: '🇮🇳 Indian Accent (en-IN)' },
-  { id: 'male-friendly', label: '👨 Friendly Male Voice' },
-  { id: 'chime-only', label: '🔔 Chime Only (No Voice)' }
+  { id: 'female-warm', label: '👩 Warm Female Voice', shortLabel: 'Warm Female' },
+  { id: 'indian-accent', label: '🇮🇳 Indian Accent (en-IN)', shortLabel: 'Indian Accent' },
+  { id: 'male-friendly', label: '👨 Friendly Male Voice', shortLabel: 'Friendly Male' },
+  { id: 'chime-only', label: '🔔 Chime Only (No Voice)', shortLabel: 'Chime Only' }
 ];
 
 export function getVoicePreference() {

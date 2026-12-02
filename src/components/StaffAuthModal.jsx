@@ -1,31 +1,40 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Lock, Unlock, X, Delete, AlertCircle, Sparkles, Check } from 'lucide-react';
 
-const DEFAULT_PIN = '1996';
+const DEFAULT_PIN = '37004677';
 
-export default function StaffAuthModal({ isOpen, onSuccess, onCancel }) {
+export default function StaffAuthModal({
+  isOpen,
+  onSuccess,
+  onCancel,
+  expectedPin = DEFAULT_PIN,
+  title = 'Kitchen & Staff Access',
+  subtitle = 'The Court Of Cravings • Staff Portal',
+  cancelLabel = 'Return to Customer Menu'
+}) {
+  const pinLength = expectedPin.length;
   const [pin, setPin] = useState('');
   const [hasError, setHasError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [shake, setShake] = useState(false);
   const [isUnlocked, setIsUnlocked] = useState(false);
 
-  const isReady = pin === DEFAULT_PIN;
+  const isReady = pin === expectedPin;
 
   const handleUnlockAttempt = useCallback(() => {
-    if (pin === DEFAULT_PIN) {
+    if (pin === expectedPin) {
       setIsUnlocked(true);
       setHasError(false);
       setTimeout(() => {
         onSuccess();
       }, 300);
     } else if (pin.length === 0) {
-      setErrorMessage('Please enter the 4-digit passcode first');
+      setErrorMessage(`Please enter the ${pinLength}-digit passcode first`);
       setHasError(true);
       setShake(true);
       setTimeout(() => setShake(false), 500);
-    } else if (pin.length < 4) {
-      setErrorMessage('Passcode must be 4 digits');
+    } else if (pin.length < pinLength) {
+      setErrorMessage(`Passcode must be ${pinLength} digits`);
       setHasError(true);
       setShake(true);
       setTimeout(() => setShake(false), 500);
@@ -36,18 +45,18 @@ export default function StaffAuthModal({ isOpen, onSuccess, onCancel }) {
       setTimeout(() => setShake(false), 500);
       setPin('');
     }
-  }, [pin, onSuccess]);
+  }, [pin, expectedPin, pinLength, onSuccess]);
 
   const handleDigit = useCallback((digit) => {
     setPin(prev => {
-      if (prev.length < 4) {
+      if (prev.length < pinLength) {
         const nextPin = prev + digit;
         setHasError(false);
         return nextPin;
       }
       return prev;
     });
-  }, []);
+  }, [pinLength]);
 
   const handleDelete = useCallback(() => {
     setPin(prev => prev.slice(0, -1));
@@ -122,13 +131,13 @@ export default function StaffAuthModal({ isOpen, onSuccess, onCancel }) {
         </div>
 
         <div className="pin-title-block">
-          <h3>Kitchen & Staff Access</h3>
-          <p>The Court Of Cravings • Diyanvi Hotel</p>
+          <h3>{title}</h3>
+          <p>{subtitle}</p>
         </div>
 
-        {/* 4-Dot PIN Indicator */}
+        {/* PIN Dot Indicator */}
         <div className="pin-dots-row">
-          {[0, 1, 2, 3].map(index => (
+          {Array.from({ length: pinLength }, (_, index) => (
             <div 
               key={index} 
               className={`pin-dot ${index < pin.length ? 'filled' : ''} ${hasError ? 'error' : ''} ${isReady ? 'ready' : ''}`}
@@ -215,7 +224,7 @@ export default function StaffAuthModal({ isOpen, onSuccess, onCancel }) {
 
         {/* Cancel Button */}
         <button type="button" className="btn-cancel-pin" onClick={onCancel}>
-          Return to Customer Menu
+          {cancelLabel}
         </button>
       </div>
     </div>

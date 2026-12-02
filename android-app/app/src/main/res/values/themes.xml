@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Myfoodcart" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:statusBarColor">#231E1B</item>
+        <item name="android:navigationBarColor">#231E1B</item>
+        <item name="android:windowBackground">#1C1714</item>
+    </style>
+</resources>

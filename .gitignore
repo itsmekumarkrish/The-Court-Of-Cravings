@@ -23,3 +23,10 @@ dist-ssr
 *.sln
 *.sw?
 .vercel
+android-app/.gradle
+android-app/build
+android-app/app/build
+android-app/local.properties
+*.iml
+*.pdf
+The COURT OF CRAVINGS*.png

@@ -2,9 +2,34 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "framework": "vite",
+  "functions": {
+    "api/shell.js": {
+      "includeFiles": "dist/index.html"
+    }
+  },
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/manifest.webmanifest",
+      "destination": "/api/manifest"
+    },
+    {
+      "source": "/master",
+      "destination": "/api/shell?mode=master"
+    },
+    {
+      "source": "/master/",
+      "destination": "/api/shell?mode=master"
+    },
+    {
+      "source": "/u/:outlet",
+      "destination": "/api/shell?outlet=:outlet"
+    },
+    {
+      "source": "/u/:outlet/",
+      "destination": "/api/shell?outlet=:outlet"
+    },
+    {
+      "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
   ]

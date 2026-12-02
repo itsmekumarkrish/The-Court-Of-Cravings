@@ -2,10 +2,12 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Download, Printer, ArrowLeft, RefreshCw, 
   Calendar, FileSpreadsheet, Search, CheckCircle2, Clock, Trash2,
-  X, Receipt, TrendingUp, CalendarDays
+  X, Bluetooth, AlertCircle, Loader2, TrendingUp, CalendarDays, Building2,
+  Banknote, Smartphone, FileText
 } from 'lucide-react';
-import { RESTAURANTS } from '../data/menuData';
-import { getAllOrders, subscribeToOrders, deleteOrder } from '../services/orderService';
+import { getOutletById } from '../services/outletService';
+import { getAllOrders, subscribeToOrders, deleteOrder, syncOrdersFromCloud, isHDOrder } from '../services/orderService';
+import { printBusinessReportToThermalPrinter } from '../services/thermalPrinterService';
 import ReceiptModal from './ReceiptModal';
 
 // Format helper
@@ -23,7 +25,7 @@ function formatDateTime(dateStr) {
 }
 
 // Pure filter function defined outside component to satisfy React purity rules
-function filterOrders(orders, restaurantId, dateRange, customFrom, customTo) {
+function filterOrders(orders, restaurantId, dateRange, customFrom, customTo, reportMode = 'regular') {
   const now = new Date();
   const todayStr = now.toDateString();
   
@@ -36,6 +38,7 @@ function filterOrders(orders, restaurantId, dateRange, customFrom, customTo) {
 
   return orders
     .filter(o => o.restaurantId === restaurantId)
+    .filter(o => (reportMode === 'hd' ? isHDOrder(o) : !isHDOrder(o)))
     .filter(o => {
       if (!o.createdAt) return true;
       const oDate = new Date(o.createdAt);
@@ -72,53 +75,70 @@ function filterOrders(orders, restaurantId, dateRange, customFrom, customTo) {
 export default function SalesReport({ 
   currentRestaurantId = 'court-diyanvi',
   onBackToKitchen,
-  onBackToMenu 
+  onOpenStatement
 }) {
-  const [orders, setOrders] = useState(() => getAllOrders());
+  const [orders, setOrders] = useState(() => getAllOrders(currentRestaurantId));
+  const [reportMode, setReportMode] = useState('regular'); // 'regular' | 'hd'
   const [dateRange, setDateRange] = useState('all'); // 'today' | 'yesterday' | 'week' | 'month' | 'all' | 'custom'
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [paymentFilter, setPaymentFilter] = useState('all'); // 'all' | 'cash' | 'upi' | 'unmarked'
+  const [chartView, setChartView] = useState('split'); // 'split' | 'total'
   const [isExporting, setIsExporting] = useState(false);
+  const [isPrintingThermal, setIsPrintingThermal] = useState(false);
+  const [thermalStatus, setThermalStatus] = useState('');
+  const [thermalError, setThermalError] = useState('');
+  const [thermalSuccess, setThermalSuccess] = useState(false);
   const [generatedDate] = useState(() => new Date().toLocaleString('en-IN'));
   const [hoveredBar, setHoveredBar] = useState(null);
   const [receiptOrder, setReceiptOrder] = useState(null);
 
   const restaurant = useMemo(() => {
-    return RESTAURANTS.find(r => r.id === currentRestaurantId) || RESTAURANTS[0];
+    return getOutletById(currentRestaurantId);
   }, [currentRestaurantId]);
 
   // Subscribe to live order updates so reports stay 100% in sync
   useEffect(() => {
     const unsubscribe = subscribeToOrders((newOrders) => {
       setOrders(newOrders);
-    });
+    }, currentRestaurantId);
     return () => unsubscribe();
-  }, []);
+  }, [currentRestaurantId]);
 
-  // Refresh orders from local storage
-  const refreshData = () => {
-    setOrders(getAllOrders());
+  // Refresh orders from Firebase Cloud RTDB
+  const refreshData = async () => {
+    const fresh = await syncOrdersFromCloud(currentRestaurantId);
+    setOrders(fresh);
   };
 
-  // Filter orders by restaurant and selected date range
+  // Filter orders by restaurant, mode (Regular vs COC HD), and selected date range
   const filteredOrders = useMemo(() => {
-    return filterOrders(orders, restaurant.id, dateRange, customFrom, customTo);
-  }, [orders, restaurant.id, dateRange, customFrom, customTo]);
+    return filterOrders(orders, restaurant.id, dateRange, customFrom, customTo, reportMode);
+  }, [orders, restaurant.id, dateRange, customFrom, customTo, reportMode]);
 
-  // Search filtered orders
+  const hdOrdersCount = useMemo(() => {
+    return orders.filter(o => o.restaurantId === restaurant.id && isHDOrder(o)).length;
+  }, [orders, restaurant.id]);
+
+  // Search & Payment Mode filtered orders
   const displayOrders = useMemo(() => {
-    if (!searchQuery.trim()) return filteredOrders;
-    const q = searchQuery.toLowerCase();
     return filteredOrders.filter(o => {
+      if (paymentFilter === 'cash' && o.paymentMethod !== 'cash') return false;
+      if (paymentFilter === 'upi' && o.paymentMethod !== 'upi') return false;
+      if (paymentFilter === 'unmarked' && (o.paymentMethod === 'cash' || o.paymentMethod === 'upi')) return false;
+
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase();
       const matchToken = String(o.id).toLowerCase().includes(q);
       const matchItem = (o.items || []).some(item => item.name.toLowerCase().includes(q));
       const matchStatus = (o.status || '').toLowerCase().includes(q);
-      return matchToken || matchItem || matchStatus;
+      const matchPay = (o.paymentMethod || 'unmarked').toLowerCase().includes(q);
+      return matchToken || matchItem || matchStatus || matchPay;
     });
-  }, [filteredOrders, searchQuery]);
+  }, [filteredOrders, searchQuery, paymentFilter]);
 
-  // Summary Metrics
+  // Summary Metrics (including Cash vs UPI breakdown)
   const metrics = useMemo(() => {
     const totalOrders = filteredOrders.length;
     const totalRevenue = filteredOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
@@ -128,6 +148,21 @@ export default function SalesReport({
     const preparingCount = filteredOrders.filter(o => o.status === 'preparing').length;
     const newCount = filteredOrders.filter(o => o.status === 'new').length;
     const readyCount = filteredOrders.filter(o => o.status === 'ready').length;
+
+    const cashOrdersList = filteredOrders.filter(o => o.paymentMethod === 'cash');
+    const upiOrdersList = filteredOrders.filter(o => o.paymentMethod === 'upi');
+    const unmarkedOrdersList = filteredOrders.filter(o => o.paymentMethod !== 'cash' && o.paymentMethod !== 'upi');
+
+    const cashCount = cashOrdersList.length;
+    const cashRevenue = cashOrdersList.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+    const upiCount = upiOrdersList.length;
+    const upiRevenue = upiOrdersList.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+    const unmarkedCount = unmarkedOrdersList.length;
+    const unmarkedRevenue = unmarkedOrdersList.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+
+    const recordedRevenue = cashRevenue + upiRevenue;
+    const cashSharePct = recordedRevenue > 0 ? Math.round((cashRevenue / recordedRevenue) * 100) : 0;
+    const upiSharePct = recordedRevenue > 0 ? 100 - cashSharePct : 0;
 
     // Item-level popularity
     const itemMap = {};
@@ -154,12 +189,21 @@ export default function SalesReport({
       newCount,
       readyCount,
       activeCount: newCount + preparingCount + readyCount,
+      cashCount,
+      cashRevenue,
+      upiCount,
+      upiRevenue,
+      unmarkedCount,
+      unmarkedRevenue,
+      recordedRevenue,
+      cashSharePct,
+      upiSharePct,
       topItems,
       maxQty
     };
   }, [filteredOrders]);
 
-  // Compute Daily / Hourly chart distribution data
+  // Compute Daily / Hourly chart distribution data (with Cash & UPI series)
   const chartData = useMemo(() => {
     if (filteredOrders.length === 0) return [];
 
@@ -168,31 +212,41 @@ export default function SalesReport({
     );
     const isSingleDay = uniqueDates.size <= 1;
 
+    const addOrderToBucket = (bucket, o) => {
+      const rev = Number(o.totalAmount) || 0;
+      bucket.revenue += rev;
+      bucket.count += 1;
+      if (o.paymentMethod === 'cash') bucket.cashRevenue += rev;
+      else if (o.paymentMethod === 'upi') bucket.upiRevenue += rev;
+      else bucket.unmarkedRevenue += rev;
+    };
+
     if (isSingleDay) {
       // Group by 2-hour interval slots
       const slots = [
-        { label: '8-10 AM', start: 8, end: 10, revenue: 0, count: 0 },
-        { label: '10-12 PM', start: 10, end: 12, revenue: 0, count: 0 },
-        { label: '12-2 PM', start: 12, end: 14, revenue: 0, count: 0 },
-        { label: '2-4 PM', start: 14, end: 16, revenue: 0, count: 0 },
-        { label: '4-6 PM', start: 16, end: 18, revenue: 0, count: 0 },
-        { label: '6-8 PM', start: 18, end: 20, revenue: 0, count: 0 },
-        { label: '8-10 PM', start: 20, end: 22, revenue: 0, count: 0 },
-        { label: '10 PM+', start: 22, end: 24, revenue: 0, count: 0 }
+        { label: '8-10 AM', start: 8, end: 10, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 },
+        { label: '10-12 PM', start: 10, end: 12, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 },
+        { label: '12-2 PM', start: 12, end: 14, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 },
+        { label: '2-4 PM', start: 14, end: 16, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 },
+        { label: '4-6 PM', start: 16, end: 18, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 },
+        { label: '6-8 PM', start: 18, end: 20, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 },
+        { label: '8-10 PM', start: 20, end: 22, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 },
+        { label: '10 PM+', start: 22, end: 24, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 }
       ];
 
       filteredOrders.forEach(o => {
         const hour = o.createdAt ? new Date(o.createdAt).getHours() : 12;
-        const rev = Number(o.totalAmount) || 0;
         const slot = slots.find(s => hour >= s.start && hour < s.end) || slots[slots.length - 1];
-        slot.revenue += rev;
-        slot.count += 1;
+        addOrderToBucket(slot, o);
       });
 
       return slots.map(s => ({
         key: s.label,
         label: s.label,
         revenue: s.revenue,
+        cashRevenue: s.cashRevenue,
+        upiRevenue: s.upiRevenue,
+        unmarkedRevenue: s.unmarkedRevenue,
         count: s.count
       }));
     } else {
@@ -202,33 +256,36 @@ export default function SalesReport({
       sortedAsc.forEach(o => {
         if (!o.createdAt) return;
         const d = new Date(o.createdAt);
-        const key = d.toISOString().slice(0, 10);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         const label = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
         if (!dayMap[key]) {
-          dayMap[key] = { key, label, revenue: 0, count: 0 };
+          dayMap[key] = { key, label, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 };
         }
-        dayMap[key].revenue += Number(o.totalAmount) || 0;
-        dayMap[key].count += 1;
+        addOrderToBucket(dayMap[key], o);
       });
       return Object.values(dayMap);
     }
   }, [filteredOrders]);
 
   const chartMetrics = useMemo(() => {
-    if (chartData.length === 0) return { maxRev: 1, peakItem: null, avgRev: 0 };
+    if (chartData.length === 0) return { maxRev: 1, maxSplitRev: 1, peakItem: null, avgRev: 0 };
     const maxRev = Math.max(...chartData.map(d => d.revenue), 100);
+    const maxSplitRev = Math.max(
+      ...chartData.map(d => Math.max(d.cashRevenue, d.upiRevenue)),
+      100
+    );
     const peakItem = [...chartData].sort((a, b) => b.revenue - a.revenue)[0];
     const totalRev = chartData.reduce((sum, d) => sum + d.revenue, 0);
     const nonZeroBars = chartData.filter(d => d.revenue > 0).length || 1;
     const avgRev = Math.round(totalRev / nonZeroBars);
-    return { maxRev, peakItem, avgRev };
+    return { maxRev, maxSplitRev, peakItem, avgRev };
   }, [chartData]);
 
   // Delete an order permanently (e.g. mistake or test order)
   const handleDeleteOrder = (orderId) => {
     if (window.confirm(`Are you sure you want to permanently delete Order #${orderId}?`)) {
-      deleteOrder(orderId);
-      setOrders(getAllOrders());
+      deleteOrder(orderId, currentRestaurantId);
+      setOrders(getAllOrders(currentRestaurantId));
     }
   };
 
@@ -236,17 +293,19 @@ export default function SalesReport({
   const handleDownloadCSV = () => {
     setIsExporting(true);
     try {
-      const headers = ['Token #', 'Date', 'Time', 'Status', 'Items Ordered', 'Items Count', 'Total Amount (INR)', 'Notes'];
+      const headers = ['Token #', 'Date', 'Time', 'Status', 'Payment Mode', 'Items Ordered', 'Items Count', 'Total Amount (INR)', 'Notes'];
       
       const rows = filteredOrders.map(o => {
         const { date, time } = formatDateTime(o.createdAt);
         const itemsStr = (o.items || []).map(i => `${i.quantity}x ${i.name}`).join('; ');
         const totalItemsCount = (o.items || []).reduce((acc, i) => acc + (i.quantity || 1), 0);
+        const payLabel = o.paymentMethod ? o.paymentMethod.toUpperCase() : 'UNMARKED';
         return [
           `#${o.id}`,
           `"${date}"`,
           `"${time}"`,
           `"${o.status.toUpperCase()}"`,
+          `"${payLabel}"`,
           `"${itemsStr.replace(/"/g, '""')}"`,
           totalItemsCount,
           o.totalAmount,
@@ -259,12 +318,14 @@ export default function SalesReport({
         : dateRange.toUpperCase();
 
       const summaryLines = [
-        `"THE COURT OF CRAVINGS - SALES & ORDERS REPORT"`,
-        `"Branch:","${restaurant.name} - ${restaurant.branchName}"`,
+        `"${restaurant.name.toUpperCase()} - ${reportMode === 'hd' ? 'COC HD HOTEL ACTIVITY' : 'SALES & ORDERS'} REPORT"`,
+        `"Cafe:","${restaurant.branchName ? `${restaurant.name} - ${restaurant.branchName}` : restaurant.name}"`,
         `"Report Period:","${periodLabel}"`,
         `"Generated On:","${new Date().toLocaleString('en-IN')}"`,
         `"Total Orders:",${metrics.totalOrders}`,
         `"Total Revenue (INR):",${metrics.totalRevenue}`,
+        `"Cash Sales (INR):",${metrics.cashRevenue}`,
+        `"UPI Sales (INR):",${metrics.upiRevenue}`,
         `"Average Order Value (INR):",${metrics.avgOrderValue}`,
         `"Completed Orders:",${metrics.completedCount}`,
         `""`,
@@ -278,8 +339,9 @@ export default function SalesReport({
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       const timestamp = new Date().toISOString().slice(0, 10);
+      const outletSlug = (restaurant.name || 'Outlet').trim().replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '') || 'Outlet';
       link.href = url;
-      link.download = `Court_Of_Cravings_Report_${dateRange}_${timestamp}.csv`;
+      link.download = `${outletSlug}_${reportMode === 'hd' ? 'COC_HD_' : ''}Report_${dateRange}_${timestamp}.csv`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -294,6 +356,56 @@ export default function SalesReport({
   // Print or Save as PDF Report
   const handlePrint = () => {
     window.print();
+  };
+
+  const getThermalPeriodLabel = () => {
+    if (dateRange === 'today') return 'TODAY';
+    if (dateRange === 'yesterday') return 'YESTERDAY';
+    if (dateRange === 'week') return 'LAST 7 DAYS';
+    if (dateRange === 'month') return 'THIS MONTH';
+    if (dateRange === 'custom') {
+      const fmt = (iso) => {
+        if (!iso) return 'ANY';
+        const [y, m, d] = iso.split('-').map(Number);
+        return new Date(y, m - 1, d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+      };
+      return `${fmt(customFrom)} - ${fmt(customTo)}`;
+    }
+    return 'ALL TIME';
+  };
+
+  // Print Business Summary / Day-Wise / Item-Wise history to 58mm Thermal Printer
+  const handleThermalPrintReport = async () => {
+    setThermalError('');
+    setThermalSuccess(false);
+    setIsPrintingThermal(true);
+
+    try {
+      const resultMsg = await printBusinessReportToThermalPrinter(
+        {
+          restaurant,
+          reportMode,
+          periodLabel: getThermalPeriodLabel(),
+          filteredOrders,
+          metrics
+        },
+        (status) => setThermalStatus(status)
+      );
+      setThermalSuccess(true);
+      setThermalStatus(typeof resultMsg === 'string' ? resultMsg : 'Business report printed!');
+      setTimeout(() => {
+        setThermalStatus('');
+        setThermalSuccess(false);
+      }, 4500);
+    } catch (err) {
+      if (err?.name === 'NotFoundError' || err?.message?.includes('User cancelled') || err?.message?.includes('No port selected')) {
+        setThermalStatus('');
+      } else {
+        setThermalError(err?.message || 'Could not print business report.');
+      }
+    } finally {
+      setIsPrintingThermal(false);
+    }
   };
 
   return (
@@ -311,14 +423,50 @@ export default function SalesReport({
             <span>Kitchen</span>
           </button>
           <div>
-            <h2 className="reports-headline">Sales & Orders Audit Report</h2>
+            <h2 className="reports-headline">
+              {reportMode === 'hd' ? 'COC HD — Hotel Activity Report' : 'Sales & Orders Audit Report'}
+            </h2>
             <p className="reports-subhead">
-              {restaurant.name} • {restaurant.branchName} • Pure Veg Cafe
+              {restaurant.name} • {reportMode === 'hd' ? 'COC HD Hotel Orders Only' : (restaurant.tagline || 'Pure Veg Cafe')}
             </p>
           </div>
         </div>
 
         <div className="reports-toolbar-actions">
+          {restaurant.hasCocHd && (
+            <>
+              <button
+                onClick={() => setReportMode('regular')}
+                className={`reports-action-btn ${reportMode === 'regular' ? 'hd-active' : 'hd-toggle'}`}
+                title="View Regular Cafe Sales Report"
+                id="reports-cafe-btn"
+              >
+                <span>Cafe</span>
+              </button>
+
+              <button
+                onClick={() => setReportMode('hd')}
+                className={`reports-action-btn ${reportMode === 'hd' ? 'hd-active' : 'hd-toggle'}`}
+                title="View all COC HD Hotel activity"
+                id="reports-coc-hd-btn"
+              >
+                <Building2 size={13} />
+                <span>{`COC HD (${hdOrdersCount})`}</span>
+              </button>
+            </>
+          )}
+
+          <button 
+            onClick={handleThermalPrintReport}
+            disabled={isPrintingThermal || filteredOrders.length === 0}
+            className="reports-action-btn bluetooth"
+            title="Print this business history report on 58mm thermal printer"
+            id="reports-thermal-print-btn"
+          >
+            {isPrintingThermal ? <Loader2 size={13} className="spin-slow" /> : <Bluetooth size={13} />}
+            <span>{isPrintingThermal ? 'Printing…' : 'Thermal Print'}</span>
+          </button>
+
           <button 
             onClick={refreshData}
             className="reports-action-btn secondary"
@@ -331,12 +479,39 @@ export default function SalesReport({
         </div>
       </div>
 
+      {(thermalStatus || thermalError) && (
+        <div
+          className={`receipt-status-banner ${thermalError ? 'error' : thermalSuccess ? 'success' : 'info'} no-print`}
+          style={{ margin: 0 }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flex: 1 }}>
+            {thermalError ? (
+              <AlertCircle size={14} style={{ flexShrink: 0 }} />
+            ) : thermalSuccess ? (
+              <CheckCircle2 size={14} style={{ flexShrink: 0 }} />
+            ) : (
+              <Loader2 size={14} className="spin-slow" style={{ flexShrink: 0 }} />
+            )}
+            <span>{thermalError || thermalStatus}</span>
+          </div>
+          {thermalError && (
+            <button
+              type="button"
+              onClick={() => setThermalError('')}
+              style={{ color: 'inherit', fontWeight: '800', fontSize: '0.72rem' }}
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Printable Report Header (Visible only in print mode) */}
       <div className="printable-report-header print-only">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #231E1B', paddingBottom: '0.75rem', marginBottom: '1rem' }}>
           <div>
-            <h1 style={{ margin: 0, fontSize: '1.5rem', fontFamily: 'serif' }}>THE COURT OF CRAVINGS</h1>
-            <p style={{ margin: '0.2rem 0', fontWeight: 'bold' }}>{restaurant.branchName} • 100% Pure Veg</p>
+            <h1 style={{ margin: 0, fontSize: '1.5rem', fontFamily: 'serif' }}>{(restaurant.name || 'THE COURT OF CRAVINGS').toUpperCase()}</h1>
+            <p style={{ margin: '0.2rem 0', fontWeight: 'bold' }}>{restaurant.tagline || '100% Pure Veg Cafe'}</p>
             <p style={{ margin: 0, fontSize: '0.85rem', color: '#555' }}>Sales & Orders Audit Report • Period: {dateRange.toUpperCase()}</p>
           </div>
           <div style={{ textAlign: 'right', fontSize: '0.85rem' }}>
@@ -372,6 +547,19 @@ export default function SalesReport({
               {pill.label}
             </button>
           ))}
+          {onOpenStatement && (
+            <button
+              type="button"
+              onClick={onOpenStatement}
+              className="reports-period-pill"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+              id="filter-pill-statement"
+              title="Open Dedicated Daily Statement Page"
+            >
+              <FileText size={12} />
+              <span>Statement</span>
+            </button>
+          )}
         </div>
 
         {dateRange === 'custom' && (
@@ -454,131 +642,280 @@ export default function SalesReport({
         </div>
       </div>
 
-      {/* 3. Daily / Hourly Revenue & Volume Bar Chart */}
+      {/* 2B. Cash vs. UPI (Online) Payment Analysis & Donut Chart */}
+      <div className="payment-analytics-card no-print">
+        <div className="payment-analytics-left">
+          <div className="payment-analytics-head">
+            <div>
+              <h3>Cash vs. Online (UPI) Analysis</h3>
+              <p>Offline counter cash compared with digital UPI payments</p>
+            </div>
+            {metrics.unmarkedCount > 0 && (
+              <span className="payment-unmarked-chip">
+                {metrics.unmarkedCount} Unmarked (₹{metrics.unmarkedRevenue.toLocaleString('en-IN')})
+              </span>
+            )}
+          </div>
+
+          <div className="payment-mode-boxes">
+            <div className="payment-mode-box cash">
+              <div className="payment-mode-top">
+                <span className="payment-mode-tag cash">
+                  <Banknote size={13} />
+                  <span>CASH (OFFLINE)</span>
+                </span>
+                <strong className="payment-mode-pct cash">{metrics.cashSharePct}%</strong>
+              </div>
+              <div className="payment-mode-val">₹{metrics.cashRevenue.toLocaleString('en-IN')}</div>
+              <div className="payment-mode-sub">{metrics.cashCount} {metrics.cashCount === 1 ? 'order' : 'orders'}</div>
+            </div>
+
+            <div className="payment-mode-box upi">
+              <div className="payment-mode-top">
+                <span className="payment-mode-tag upi">
+                  <Smartphone size={13} />
+                  <span>UPI (ONLINE)</span>
+                </span>
+                <strong className="payment-mode-pct upi">{metrics.upiSharePct}%</strong>
+              </div>
+              <div className="payment-mode-val">₹{metrics.upiRevenue.toLocaleString('en-IN')}</div>
+              <div className="payment-mode-sub">{metrics.upiCount} {metrics.upiCount === 1 ? 'order' : 'orders'}</div>
+            </div>
+          </div>
+
+          {/* Horizontal Proportion Split Graph */}
+          <div className="payment-split-bar-wrap">
+            <div className="payment-split-bar" aria-label="Cash vs UPI percentage split">
+              {metrics.recordedRevenue === 0 ? (
+                <div className="payment-split-empty" />
+              ) : (
+                <>
+                  {metrics.cashRevenue > 0 && (
+                    <div
+                      className="payment-split-seg cash"
+                      style={{ width: `${(metrics.cashRevenue / metrics.recordedRevenue) * 100}%` }}
+                      title={`Cash: ₹${metrics.cashRevenue} (${metrics.cashSharePct}%)`}
+                    />
+                  )}
+                  {metrics.upiRevenue > 0 && (
+                    <div
+                      className="payment-split-seg upi"
+                      style={{ width: `${(metrics.upiRevenue / metrics.recordedRevenue) * 100}%` }}
+                      title={`UPI: ₹${metrics.upiRevenue} (${metrics.upiSharePct}%)`}
+                    />
+                  )}
+                </>
+              )}
+            </div>
+            <div className="payment-split-legend">
+              <span><i className="dot cash" /> Cash {metrics.cashSharePct}%</span>
+              <span><i className="dot upi" /> UPI {metrics.upiSharePct}%</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Visual SVG Donut Graph */}
+        <div className="payment-donut-panel">
+          {(() => {
+            const radius = 44;
+            const circumference = 2 * Math.PI * radius;
+            const cashArc = metrics.recordedRevenue > 0 ? (metrics.cashRevenue / metrics.recordedRevenue) * circumference : 0;
+            const upiArc = metrics.recordedRevenue > 0 ? (metrics.upiRevenue / metrics.recordedRevenue) * circumference : 0;
+
+            return (
+              <div className="payment-donut-wrap">
+                <svg viewBox="0 0 120 120" className="payment-donut-svg">
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r={radius}
+                    fill="none"
+                    stroke="#ECE7DF"
+                    strokeWidth="16"
+                  />
+                  {metrics.recordedRevenue > 0 && (
+                    <>
+                      <circle
+                        cx="60"
+                        cy="60"
+                        r={radius}
+                        fill="none"
+                        stroke="#15803D"
+                        strokeWidth="16"
+                        strokeDasharray={`${cashArc} ${circumference}`}
+                        strokeDashoffset="0"
+                        transform="rotate(-90 60 60)"
+                      />
+                      <circle
+                        cx="60"
+                        cy="60"
+                        r={radius}
+                        fill="none"
+                        stroke="#2563EB"
+                        strokeWidth="16"
+                        strokeDasharray={`${upiArc} ${circumference}`}
+                        strokeDashoffset={-cashArc}
+                        transform="rotate(-90 60 60)"
+                      />
+                    </>
+                  )}
+                </svg>
+                <div className="payment-donut-center">
+                  <span>{metrics.recordedRevenue > 0 ? `${metrics.upiSharePct}%` : '—'}</span>
+                  <small>{metrics.recordedRevenue > 0 ? 'UPI Share' : 'No Data'}</small>
+                </div>
+              </div>
+            );
+          })()}
+          <div className="payment-donut-caption">
+            Recorded Split: ₹{metrics.recordedRevenue.toLocaleString('en-IN')}
+          </div>
+        </div>
+      </div>
+
+      {/* 3. Daily / Hourly Revenue & Cash-vs-UPI Comparison Bar Graph */}
       <div className="report-chart-box no-print">
         <div className="chart-header-row">
           <div className="chart-header-info">
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
               <TrendingUp size={16} color="var(--color-gold)" />
-              <h3>Revenue & Sales Volume Trend</h3>
+              <h3>Revenue & Cash vs. UPI Trend</h3>
             </div>
             <p>
               {dateRange === 'today' || (chartData.length > 0 && chartData[0].key && chartData[0].key.includes('AM'))
-                ? 'Hourly sales breakdown for the selected period' 
-                : 'Timeline revenue breakdown across transactions'}
+                ? 'Hourly Cash vs. UPI & revenue breakdown' 
+                : 'Daily Cash vs. UPI & revenue comparison'}
             </p>
           </div>
 
           <div className="chart-quick-stats">
+            <div className="chart-mode-toggle" role="group" aria-label="Chart comparison mode">
+              <button
+                type="button"
+                className={`chart-mode-btn ${chartView === 'split' ? 'active' : ''}`}
+                onClick={() => setChartView('split')}
+              >
+                Cash vs UPI
+              </button>
+              <button
+                type="button"
+                className={`chart-mode-btn ${chartView === 'total' ? 'active' : ''}`}
+                onClick={() => setChartView('total')}
+              >
+                Total Sales
+              </button>
+            </div>
             {chartMetrics.peakItem && chartMetrics.peakItem.revenue > 0 && (
               <div className="chart-stat-chip">
-                <span>Peak Period:</span>
+                <span>Peak:</span>
                 <strong>{chartMetrics.peakItem.label} (₹{chartMetrics.peakItem.revenue.toLocaleString('en-IN')})</strong>
               </div>
             )}
-            <div className="chart-stat-chip">
-              <span>Average / Slot:</span>
-              <strong>₹{chartMetrics.avgRev.toLocaleString('en-IN')}</strong>
-            </div>
           </div>
         </div>
+
+        {chartView === 'split' && (
+          <div className="chart-split-legend">
+            <span><i className="dot cash" /> Cash (Offline)</span>
+            <span><i className="dot upi" /> UPI (Online)</span>
+          </div>
+        )}
 
         {chartData.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '2.5rem 1rem', color: '#78716C', fontSize: '0.85rem' }}>
             No sales activity recorded for this period.
           </div>
         ) : (
-          <div className="chart-svg-wrap" onMouseLeave={() => setHoveredBar(null)}>
-            <svg viewBox="0 0 800 200" preserveAspectRatio="none">
-              <defs>
-                <linearGradient id="barGoldGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#D4AF37" />
-                  <stop offset="100%" stopColor="#8A6D3B" />
-                </linearGradient>
-                <linearGradient id="barActiveGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#F59E0B" />
-                  <stop offset="100%" stopColor="#D97706" />
-                </linearGradient>
-              </defs>
+          <div className="chart-responsive-wrap" onMouseLeave={() => setHoveredBar(null)}>
+            {/* Crisp Y-Axis Labels (never stretched or squished on mobile) */}
+            {(() => {
+              const axisMax = chartView === 'split' ? chartMetrics.maxSplitRev : chartMetrics.maxRev;
+              return (
+                <>
+                  <div className="chart-yaxis-col">
+                    <span>₹{axisMax.toLocaleString('en-IN')}</span>
+                    <span>₹{Math.round(axisMax / 2).toLocaleString('en-IN')}</span>
+                    <span>₹0</span>
+                  </div>
 
-              {/* Reference Grid lines */}
-              <line x1="40" y1="30" x2="780" y2="30" stroke="#E7E2DC" strokeDasharray="3 3" />
-              <text x="35" y="34" fill="#A8A29E" fontSize="10" textAnchor="end">₹{chartMetrics.maxRev}</text>
+                  {/* Plot Grid & Bars */}
+                  <div className="chart-plot-scroll">
+                    <div className="chart-plot-area">
+                      <div className="chart-grid-lines" aria-hidden="true">
+                        <div className="chart-grid-line" />
+                        <div className="chart-grid-line" />
+                        <div className="chart-grid-line baseline" />
+                      </div>
 
-              <line x1="40" y1="95" x2="780" y2="95" stroke="#E7E2DC" strokeDasharray="3 3" />
-              <text x="35" y="99" fill="#A8A29E" fontSize="10" textAnchor="end">₹{Math.round(chartMetrics.maxRev / 2)}</text>
+                      <div className="chart-bars-row">
+                        {chartData.map((item, idx) => {
+                          const heightPct = axisMax > 0
+                            ? Math.max(3, Math.round((item.revenue / axisMax) * 1000) / 10)
+                            : 3;
+                          const cashPct = axisMax > 0
+                            ? (item.cashRevenue > 0 ? Math.max(4, Math.round((item.cashRevenue / axisMax) * 1000) / 10) : 2)
+                            : 2;
+                          const upiPct = axisMax > 0
+                            ? (item.upiRevenue > 0 ? Math.max(4, Math.round((item.upiRevenue / axisMax) * 1000) / 10) : 2)
+                            : 2;
+                          const topBarPct = chartView === 'split' ? Math.max(cashPct, upiPct) : heightPct;
+                          const isHovered = hoveredBar && hoveredBar.index === idx;
 
-              <line x1="40" y1="160" x2="780" y2="160" stroke="#D6D3D1" strokeWidth="1" />
-              <text x="35" y="164" fill="#A8A29E" fontSize="10" textAnchor="end">₹0</text>
-
-              {/* Render Bars */}
-              {(() => {
-                const availableWidth = 740;
-                const startX = 40;
-                const barCount = chartData.length;
-                const slotWidth = availableWidth / barCount;
-                const barWidth = Math.max(12, Math.min(slotWidth * 0.55, 48));
-
-                return chartData.map((item, idx) => {
-                  const xCenter = startX + idx * slotWidth + slotWidth / 2;
-                  const x = xCenter - barWidth / 2;
-                  const barHeight = chartMetrics.maxRev > 0
-                    ? Math.max(4, (item.revenue / chartMetrics.maxRev) * 125)
-                    : 4;
-                  const y = 160 - barHeight;
-                  const isHovered = hoveredBar && hoveredBar.index === idx;
-
-                  return (
-                    <g key={item.key || idx}>
-                      <rect
-                        x={x}
-                        y={y}
-                        width={barWidth}
-                        height={barHeight}
-                        rx="4"
-                        ry="4"
-                        fill={isHovered ? 'url(#barActiveGrad)' : 'url(#barGoldGrad)'}
-                        className="chart-bar-rect"
-                        onMouseEnter={() => {
-                          setHoveredBar({
-                            index: idx,
-                            label: item.label,
-                            revenue: item.revenue,
-                            count: item.count,
-                            xPercent: (xCenter / 800) * 100,
-                            yPx: y
-                          });
-                        }}
-                      />
-                      <text
-                        x={xCenter}
-                        y="180"
-                        fill="#57534E"
-                        fontSize="10.5"
-                        fontWeight="600"
-                        textAnchor="middle"
-                      >
-                        {item.label}
-                      </text>
-                    </g>
-                  );
-                });
-              })()}
-            </svg>
-
-            {hoveredBar && (
-              <div 
-                className="chart-tooltip-bubble"
-                style={{ 
-                  left: `${hoveredBar.xPercent}%`, 
-                  top: `${(hoveredBar.yPx / 200) * 100}%` 
-                }}
-              >
-                <div className="tooltip-title">{hoveredBar.label}</div>
-                <div>₹{hoveredBar.revenue.toLocaleString('en-IN')}</div>
-                <div style={{ color: '#D6D3D1', fontSize: '0.68rem' }}>{hoveredBar.count} {hoveredBar.count === 1 ? 'order' : 'orders'}</div>
-              </div>
-            )}
+                          return (
+                            <div
+                              key={item.key || idx}
+                              className={`chart-bar-col ${isHovered ? 'active' : ''}`}
+                              onMouseEnter={() => setHoveredBar({ index: idx, ...item })}
+                              onClick={() => setHoveredBar(isHovered ? null : { index: idx, ...item })}
+                            >
+                              <div className="chart-bar-track">
+                                {isHovered && (
+                                  <div
+                                    className="chart-tooltip-bubble"
+                                    style={
+                                      topBarPct > 65
+                                        ? { top: '6px', bottom: 'auto' }
+                                        : { bottom: `${Math.min(topBarPct + 5, 65)}%`, top: 'auto' }
+                                    }
+                                  >
+                                    <div className="tooltip-title">{item.label}</div>
+                                    <div>Total: ₹{item.revenue.toLocaleString('en-IN')}</div>
+                                    <div style={{ color: '#86EFAC', fontSize: '0.68rem' }}>
+                                      Cash: ₹{item.cashRevenue.toLocaleString('en-IN')}
+                                    </div>
+                                    <div style={{ color: '#93C5FD', fontSize: '0.68rem' }}>
+                                      UPI: ₹{item.upiRevenue.toLocaleString('en-IN')}
+                                    </div>
+                                  </div>
+                                )}
+                                {chartView === 'split' ? (
+                                  <div className="chart-dual-bars">
+                                    <div
+                                      className={`chart-bar-column cash ${item.cashRevenue === 0 ? 'empty' : ''}`}
+                                      style={{ height: `${cashPct}%` }}
+                                    />
+                                    <div
+                                      className={`chart-bar-column upi ${item.upiRevenue === 0 ? 'empty' : ''}`}
+                                      style={{ height: `${upiPct}%` }}
+                                    />
+                                  </div>
+                                ) : (
+                                  <div
+                                    className="chart-bar-column"
+                                    style={{ height: `${heightPct}%` }}
+                                  />
+                                )}
+                              </div>
+                              <span className="chart-bar-xlabel">{item.label}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         )}
       </div>
@@ -680,8 +1017,26 @@ export default function SalesReport({
             </span>
           </div>
 
-          {/* Search + Export actions */}
+          {/* Search + Payment Filter + Export actions */}
           <div className="ledger-head-actions no-print">
+            <div className="ledger-pay-filters">
+              {[
+                { id: 'all', label: 'All' },
+                { id: 'cash', label: 'Cash' },
+                { id: 'upi', label: 'UPI' },
+                { id: 'unmarked', label: 'Unmarked' }
+              ].map(p => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setPaymentFilter(p.id)}
+                  className={`reports-period-pill ${paymentFilter === p.id ? 'active' : ''}`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+
             <div className="report-search-bar">
               <Search size={14} color="#78716C" />
               <input 
@@ -721,151 +1076,236 @@ export default function SalesReport({
             <p>No transactions match the selected filter.</p>
           </div>
         ) : (
-          <div className="table-responsive-wrapper">
-            <table className="reports-data-table">
-              <thead>
-                <tr>
-                  <th>Token</th>
-                  <th>Date & Time</th>
-                  <th>Status</th>
-                  <th>Items Ordered</th>
-                  <th style={{ textAlign: 'right' }}>Total</th>
-                  <th className="no-print" style={{ textAlign: 'center', width: '50px' }}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {displayOrders.map(order => {
-                  const { date, time } = formatDateTime(order.createdAt);
-                  return (
-                    <tr 
-                      key={order.id}
-                      onClick={() => setReceiptOrder(order)}
-                      className="clickable-ledger-row"
-                      title="Click to view full guest receipt & bill"
-                    >
-                      <td>
-                        <strong className="table-token-badge">#{order.id}</strong>
-                      </td>
-                      <td>
-                        <div style={{ fontSize: '0.8rem', fontWeight: '600' }}>{date}</div>
-                        <div style={{ fontSize: '0.72rem', color: '#78716C' }}>{time}</div>
-                      </td>
-                      <td>
-                        <span className={`ticket-status-tag ${order.status}`}>
-                          {order.status === 'new' && 'NEW'}
-                          {order.status === 'preparing' && 'COOKING'}
-                          {order.status === 'ready' && 'READY'}
-                          {order.status === 'completed' && 'COMPLETED'}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="table-items-summary">
-                          {(order.items || []).map((it, idx) => (
-                            <span key={idx} className="table-item-pill">
-                              <strong>{it.quantity}x</strong> {it.name}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <strong style={{ fontSize: '0.9rem', color: 'var(--color-espresso)' }}>
-                          ₹{order.totalAmount}
-                        </strong>
-                      </td>
-                      <td className="no-print" style={{ textAlign: 'center' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}>
-                          <button 
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setReceiptOrder(order);
-                            }}
-                            className="table-view-receipt-btn"
-                            title="View guest receipt"
-                          >
-                            Bill
-                          </button>
-                          <button 
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteOrder(order.id);
-                            }}
-                            className="table-delete-row-btn"
-                            title="Delete this order record"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
+          <>
+            {/* Desktop / Tablet Full Table (and Print Layout) */}
+            <div className="table-responsive-wrapper ledger-desktop-table">
+              <table className="reports-data-table">
+                <thead>
+                  <tr>
+                    <th>Token</th>
+                    <th>Date & Time</th>
+                    <th>Status</th>
+                    <th>Payment</th>
+                    <th>Items Ordered</th>
+                    <th style={{ textAlign: 'right' }}>Total</th>
+                    <th className="no-print" style={{ textAlign: 'center', width: '50px' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {displayOrders.map(order => {
+                    const { date, time } = formatDateTime(order.createdAt);
+                    return (
+                      <tr 
+                        key={order.id}
+                        onClick={() => setReceiptOrder(order)}
+                        className="clickable-ledger-row"
+                        title="Click to view full guest receipt & bill"
+                      >
+                        <td>
+                          <strong className="table-token-badge">#{order.id}</strong>
+                        </td>
+                        <td>
+                          <div style={{ fontSize: '0.8rem', fontWeight: '600' }}>{date}</div>
+                          <div style={{ fontSize: '0.72rem', color: '#78716C' }}>{time}</div>
+                        </td>
+                        <td>
+                          <span className={`ticket-status-tag ${order.status}`}>
+                            {order.status === 'new' && 'NEW'}
+                            {order.status === 'preparing' && 'COOKING'}
+                            {order.status === 'ready' && 'READY'}
+                            {order.status === 'completed' && 'COMPLETED'}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={`ledger-pay-badge ${order.paymentMethod || 'unmarked'}`}>
+                            {order.paymentMethod === 'cash' ? 'CASH' : order.paymentMethod === 'upi' ? 'UPI' : 'UNMARKED'}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="table-items-summary">
+                            {(order.items || []).map((it, idx) => (
+                              <span key={idx} className="table-item-pill">
+                                <strong>{it.quantity}x</strong> {it.name}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <strong style={{ fontSize: '0.9rem', color: 'var(--color-espresso)' }}>
+                            ₹{order.totalAmount}
+                          </strong>
+                        </td>
+                        <td className="no-print" style={{ textAlign: 'center' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}>
+                            <button 
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReceiptOrder(order);
+                              }}
+                              className="table-view-receipt-btn"
+                              title="View guest receipt"
+                            >
+                              Bill
+                            </button>
+                            <button 
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteOrder(order.id);
+                              }}
+                              className="table-delete-row-btn"
+                              title="Delete this order record"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
 
-              {/* 2. Revenue & Metrics Summary Row (tfoot) */}
-              <tfoot>
-                <tr className="ledger-summary-row">
-                  <td>
-                    <strong style={{ fontSize: '0.82rem', letterSpacing: '0.04em' }}>TOTALS ({displayOrders.length})</strong>
-                  </td>
-                  <td>
-                    <div style={{ fontSize: '0.74rem', color: '#57534E', fontWeight: '600' }}>
-                      {dateRange === 'custom' 
-                        ? (customFrom && customTo ? `${customFrom} to ${customTo}` : 'Custom Filter') 
-                        : dateRange.toUpperCase()}
+                {/* 2. Revenue & Metrics Summary Row (tfoot) */}
+                <tfoot>
+                  <tr className="ledger-summary-row">
+                    <td>
+                      <strong style={{ fontSize: '0.82rem', letterSpacing: '0.04em' }}>TOTALS ({displayOrders.length})</strong>
+                    </td>
+                    <td>
+                      <div style={{ fontSize: '0.74rem', color: '#57534E', fontWeight: '600' }}>
+                        {dateRange === 'custom' 
+                          ? (customFrom && customTo ? `${customFrom} to ${customTo}` : 'Custom Filter') 
+                          : dateRange.toUpperCase()}
+                      </div>
+                    </td>
+                    <td>
+                      <span className="summary-units-tag">
+                        {displayOrders.filter(o => o.status === 'completed').length} / {displayOrders.length} Done
+                      </span>
+                    </td>
+                    <td>
+                      <span className="summary-units-tag">
+                        Cash ₹{displayOrders.filter(o => o.paymentMethod === 'cash').reduce((s, o) => s + (Number(o.totalAmount) || 0), 0)} • UPI ₹{displayOrders.filter(o => o.paymentMethod === 'upi').reduce((s, o) => s + (Number(o.totalAmount) || 0), 0)}
+                      </span>
+                    </td>
+                    <td>
+                      <span className="summary-units-tag">
+                        <strong>
+                          {displayOrders.reduce((sum, o) => sum + (o.items || []).reduce((isum, i) => isum + (i.quantity || 1), 0), 0)}
+                        </strong> items total
+                      </span>
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <strong className="summary-rev-tag">
+                        ₹{displayOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0).toLocaleString('en-IN')}
+                      </strong>
+                    </td>
+                    <td className="no-print" style={{ textAlign: 'center', color: '#A8A29E' }}>
+                      —
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            {/* Mobile Card Ledger (<= 720px): all info & actions visible without horizontal clipping */}
+            <div className="ledger-mobile-cards no-print">
+              {displayOrders.map(order => {
+                const { date, time } = formatDateTime(order.createdAt);
+                return (
+                  <div
+                    key={order.id}
+                    className="ledger-mobile-card"
+                    onClick={() => setReceiptOrder(order)}
+                  >
+                    <div className="ledger-mobile-top">
+                      <div className="ledger-mobile-meta">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                          <strong className="table-token-badge">#{order.id}</strong>
+                          <span className={`ticket-status-tag ${order.status}`}>
+                            {order.status === 'new' && 'NEW'}
+                            {order.status === 'preparing' && 'COOKING'}
+                            {order.status === 'ready' && 'READY'}
+                            {order.status === 'completed' && 'COMPLETED'}
+                          </span>
+                          <span className={`ledger-pay-badge ${order.paymentMethod || 'unmarked'}`}>
+                            {order.paymentMethod === 'cash' ? 'CASH' : order.paymentMethod === 'upi' ? 'UPI' : 'UNMARKED'}
+                          </span>
+                        </div>
+                        <span className="ledger-mobile-datetime">{date} • {time}</span>
+                      </div>
+
+                      <div className="ledger-mobile-actions" onClick={(e) => e.stopPropagation()}>
+                        <strong className="ledger-mobile-total">₹{order.totalAmount}</strong>
+                        <button
+                          onClick={() => setReceiptOrder(order)}
+                          className="table-view-receipt-btn"
+                          title="View guest receipt"
+                        >
+                          Bill
+                        </button>
+                        <button
+                          onClick={() => handleDeleteOrder(order.id)}
+                          className="table-delete-row-btn"
+                          title="Delete this order record"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                     </div>
-                  </td>
-                  <td>
-                    <span className="summary-units-tag">
-                      {displayOrders.filter(o => o.status === 'completed').length} / {displayOrders.length} Done
-                    </span>
-                  </td>
-                  <td>
-                    <span className="summary-units-tag">
-                      <strong>
-                        {displayOrders.reduce((sum, o) => sum + (o.items || []).reduce((isum, i) => isum + (i.quantity || 1), 0), 0)}
-                      </strong> items total
-                    </span>
-                  </td>
-                  <td style={{ textAlign: 'right' }}>
-                    <strong className="summary-rev-tag">
-                      ₹{displayOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0).toLocaleString('en-IN')}
-                    </strong>
-                  </td>
-                  <td className="no-print" style={{ textAlign: 'center', color: '#A8A29E' }}>
-                    —
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+
+                    <div className="table-items-summary">
+                      {(order.items || []).map((it, idx) => (
+                        <span key={idx} className="table-item-pill">
+                          <strong>{it.quantity}x</strong> {it.name}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+
+              <div className="ledger-mobile-summary">
+                <div>
+                  <strong style={{ fontSize: '0.8rem', color: 'var(--color-espresso)' }}>
+                    TOTALS ({displayOrders.length} orders)
+                  </strong>
+                  <div style={{ fontSize: '0.7rem', color: '#57534E', fontWeight: '600', marginTop: '0.15rem' }}>
+                    {displayOrders.filter(o => o.status === 'completed').length} Done •{' '}
+                    {displayOrders.reduce((sum, o) => sum + (o.items || []).reduce((isum, i) => isum + (i.quantity || 1), 0), 0)} items
+                  </div>
+                </div>
+                <strong className="summary-rev-tag">
+                  ₹{displayOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0).toLocaleString('en-IN')}
+                </strong>
+              </div>
+            </div>
+          </>
         )}
       </div>
 
       {/* 4. Per-Order Receipt / Bill Modal */}
-      <ReceiptModal 
-        order={receiptOrder}
-        restaurant={restaurant}
-        onClose={() => setReceiptOrder(null)}
-      />
+      {receiptOrder && (
+        <ReceiptModal 
+          order={orders.find(o => o.id === receiptOrder.id) || receiptOrder}
+          restaurant={restaurant}
+          onClose={() => setReceiptOrder(null)}
+          onOrderUpdated={() => setOrders(getAllOrders(currentRestaurantId))}
+        />
+      )}
 
-      {/* Back to Diner Menu or Kitchen Footer */}
-      <div className="reports-footer-bar no-print">
-        <button 
-          onClick={onBackToKitchen}
-          className="btn-admin-nav"
-          style={{ background: 'var(--color-espresso)', color: '#FFFFFF' }}
-        >
-          <ArrowLeft size={13} />
-          <span>Back to Kitchen Feed</span>
-        </button>
-
-        <button 
-          onClick={onBackToMenu}
-          className="btn-admin-nav primary"
-        >
-          <span>Open Diner Menu</span>
-        </button>
-      </div>
+      {/* Unit Attribution Footer */}
+      <footer className="reports-footer-bar reports-unit-footer no-print">
+        <div className="reports-unit-badge">
+          <img
+            src="/myfoodcart-circle.jpg"
+            alt="Myfoodcart"
+            className="reports-unit-badge-logo"
+          />
+          <span>
+            A Unit of <strong>Myfoodcart</strong>
+          </span>
+        </div>
+      </footer>
     </div>
   );
 }
