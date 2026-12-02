@@ -30,6 +30,7 @@ import {
   Volume2, VolumeX, Bell, Mic, Printer, Bluetooth, ChevronDown, Download
 } from 'lucide-react';
 import { usePwaInstall } from './hooks/usePwaInstall';
+import { syncAppAndCloudData } from './utils/appSync';
 
 const AUTH_STORAGE_KEY = 'coc_cafe_authenticated_v1';
 const MASTER_AUTH_STORAGE_KEY = 'coc_master_authenticated_v1';
@@ -152,6 +153,7 @@ export default function App() {
     return isMasterRouteTarget() && sessionStorage.getItem(MASTER_AUTH_STORAGE_KEY) !== 'true';
   });
   const { canShowInstall, triggerInstall } = usePwaInstall();
+  const [isSyncingApp, setIsSyncingApp] = useState(false);
 
   const [activeView, setActiveView] = useState(() => {
     if (typeof window === 'undefined') return 'customer';
@@ -1416,6 +1418,30 @@ export default function App() {
                       <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    className="mobile-drawer-item"
+                    disabled={isSyncingApp}
+                    onClick={async () => {
+                      if (isSyncingApp) return;
+                      setIsSyncingApp(true);
+                      setIsMobileMenuOpen(false);
+                      await syncAppAndCloudData();
+                    }}
+                    id="mobile-drawer-sync-app-btn"
+                  >
+                    <div className="mobile-drawer-item-left">
+                      <span className="mobile-drawer-icon">
+                        <RefreshCw size={16} className={isSyncingApp ? 'spin-icon' : ''} />
+                      </span>
+                      <div className="mobile-drawer-text">
+                        <strong>{isSyncingApp ? 'Updating App...' : 'Sync'}</strong>
+                        <span>Update app to latest changes</span>
+                      </div>
+                    </div>
+                    <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
+                  </button>
 
                   {isMasterAuthenticated && (
                     <button

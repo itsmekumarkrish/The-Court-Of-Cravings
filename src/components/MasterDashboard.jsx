@@ -16,6 +16,7 @@ import {
 } from '../services/outletService';
 import { copyMenuToOutlet, compressImageToDataUrl } from '../services/menuService';
 import { usePwaInstall } from '../hooks/usePwaInstall';
+import { syncAppAndCloudData } from '../utils/appSync';
 
 function filterPeriodOrders(orders, dateRange, customFrom, customTo) {
   const now = new Date();
@@ -95,6 +96,7 @@ export default function MasterDashboard({
   const [customTo, setCustomTo] = useState('');
   const [includeHdInTotals, setIncludeHdInTotals] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isSyncingApp, setIsSyncingApp] = useState(false);
   const [copiedOutletId, setCopiedOutletId] = useState(null);
   const [toastMsg, setToastMsg] = useState('');
   const [isMobileMasterMenuOpen, setIsMobileMasterMenuOpen] = useState(false);
@@ -1709,6 +1711,31 @@ export default function MasterDashboard({
                       <div className="mobile-drawer-text">
                         <strong>Export All CSV</strong>
                         <span>Download combined company report</span>
+                      </div>
+                    </div>
+                    <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="mobile-drawer-item"
+                    disabled={isSyncingApp}
+                    onClick={async () => {
+                      if (isSyncingApp) return;
+                      setIsSyncingApp(true);
+                      setIsMobileMasterMenuOpen(false);
+                      showToast('Syncing latest app updates...');
+                      await syncAppAndCloudData();
+                    }}
+                    id="master-drawer-sync-app-btn"
+                  >
+                    <div className="mobile-drawer-item-left">
+                      <span className="mobile-drawer-icon">
+                        <RefreshCw size={16} className={isSyncingApp ? 'spin-icon' : ''} />
+                      </span>
+                      <div className="mobile-drawer-text">
+                        <strong>{isSyncingApp ? 'Updating App...' : 'Sync'}</strong>
+                        <span>Update app to latest changes</span>
                       </div>
                     </div>
                     <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />

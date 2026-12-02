@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -197,6 +198,20 @@ class MainActivity : AppCompatActivity() {
             }
         }
         wv.addJavascriptInterface(printerBridge, "MyfoodcartAndroidPrinter")
+        wv.addJavascriptInterface(object {
+            @JavascriptInterface
+            fun clearCacheAndReload() {
+                runOnUiThread {
+                    wv.clearCache(true)
+                    val current = wv.url?.takeIf { it.startsWith("http") } ?: BuildConfig.APP_BASE_URL
+                    val cleaned = Uri.parse(current).buildUpon()
+                        .appendQueryParameter("_sync", System.currentTimeMillis().toString())
+                        .build()
+                        .toString()
+                    wv.loadUrl(cleaned)
+                }
+            }
+        }, "MyfoodcartAndroidApp")
 
         wv.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
