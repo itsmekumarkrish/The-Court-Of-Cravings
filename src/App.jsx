@@ -9,6 +9,7 @@ import MenuManager from './components/MenuManager';
 import CafeOrderTaking from './components/CafeOrderTaking';
 import MasterDashboard from './components/MasterDashboard';
 import MasterAuthModal from './components/MasterAuthModal';
+import OutletProfile from './components/OutletProfile';
 import {
   syncOrdersFromCloud, playNewOrderAlert, unlockAudio, playChime,
   VOICE_OPTIONS, getVoicePreference, setVoicePreference, speakNewOrder
@@ -27,7 +28,7 @@ import {
 import {
   ChefHat, QrCode, Smartphone, Lock, BarChart3, FileText, UtensilsCrossed,
   Menu, X, RefreshCw, ChevronRight, Building2,
-  Volume2, VolumeX, Bell, Mic, Printer, Bluetooth, ChevronDown, Download
+  Volume2, VolumeX, Bell, Mic, Printer, Bluetooth, ChevronDown, Download, Store
 } from 'lucide-react';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { syncAppAndCloudData } from './utils/appSync';
@@ -71,7 +72,8 @@ const isStaffRouteTarget = (viewParam, path) => Boolean(
   viewParam === 'menu-manager' || path.includes('/menu-manager') ||
   viewParam === 'statement' || path.includes('/statement') ||
   viewParam === 'reports' || viewParam === 'analytics' || path.includes('/reports') ||
-  viewParam === 'qr' || path.includes('/qr')
+  viewParam === 'qr' || path.includes('/qr') ||
+  viewParam === 'profile' || path.includes('/profile')
 );
 
 const getOutletIdFromPath = () => {
@@ -132,7 +134,8 @@ const PORTAL_VIEW_META = {
   reports: { subtitle: 'Sales, Revenue & Orders Audit Report' },
   statement: { subtitle: 'Daily Settlement & Sales Statement' },
   'menu-manager': { subtitle: 'Menu Manager • Items, Pricing & Photos' },
-  qr: { subtitle: 'Official QR Code Stand' }
+  qr: { subtitle: 'Official QR Code Stand' },
+  profile: { subtitle: 'Outlet Profile & Password Settings' }
 };
 
 export default function App() {
@@ -184,6 +187,9 @@ export default function App() {
     if ((viewParam === 'qr' || path.includes('/qr')) && isAuth) {
       return 'qr';
     }
+    if ((viewParam === 'profile' || path.includes('/profile')) && isAuth) {
+      return 'profile';
+    }
     return 'customer';
   });
 
@@ -200,7 +206,8 @@ export default function App() {
                          viewParam === 'statement' || path.includes('/statement') ||
                          viewParam === 'menu-manager' || path.includes('/menu-manager') ||
                          path.includes('/kitchen') || path.includes('/admin') ||
-                         viewParam === 'qr' || path.includes('/qr') || path.includes('/reports');
+                         viewParam === 'qr' || path.includes('/qr') || path.includes('/reports') ||
+                         viewParam === 'profile' || path.includes('/profile');
     return (isPosTarget && !isPosAuth && !isAuth) || (isCafeTarget && !isAuth);
   });
 
@@ -220,6 +227,7 @@ export default function App() {
       if (viewParam === 'statement' || path.includes('/statement')) return 'statement';
       if (viewParam === 'reports' || viewParam === 'analytics' || path.includes('/reports')) return 'reports';
       if (viewParam === 'qr' || path.includes('/qr')) return 'qr';
+      if (viewParam === 'profile' || path.includes('/profile')) return 'profile';
     }
     return null;
   });
@@ -552,7 +560,7 @@ export default function App() {
         setShowAuthModal(true);
         return;
       }
-    } else if (view === 'kitchen' || view === 'qr' || view === 'reports' || view === 'statement' || view === 'menu-manager') {
+    } else if (view === 'kitchen' || view === 'qr' || view === 'reports' || view === 'statement' || view === 'menu-manager' || view === 'profile') {
       if (!nextAuth) {
         setPendingView(view);
         setShowAuthModal(true);
@@ -699,6 +707,14 @@ export default function App() {
             <span>QR Stand</span>
           </button>
           <button
+            className="btn-admin-nav"
+            onClick={() => navigateTo('profile')}
+            title="Outlet Profile & Password Settings"
+          >
+            <Store size={14} />
+            <span>Profile</span>
+          </button>
+          <button
             className="btn-admin-nav lock-btn"
             onClick={handleLockCafe}
             title="Lock Kitchen Dashboard"
@@ -762,7 +778,7 @@ export default function App() {
       );
     }
 
-    if (activeView === 'reports' || activeView === 'statement' || activeView === 'menu-manager') {
+    if (activeView === 'reports' || activeView === 'statement' || activeView === 'menu-manager' || activeView === 'profile') {
       return (
         <>
           <button
@@ -801,6 +817,16 @@ export default function App() {
             >
               <UtensilsCrossed size={14} />
               <span>Menu Manager</span>
+            </button>
+          )}
+          {activeView !== 'profile' && (
+            <button
+              className="btn-admin-nav"
+              onClick={() => navigateTo('profile')}
+              title="Outlet Profile & Password Settings"
+            >
+              <Store size={14} />
+              <span>Profile</span>
             </button>
           )}
           <button
@@ -1090,6 +1116,21 @@ export default function App() {
       )}
 
       {/* ====================================================================
+          4B. OUTLET VENDOR PROFILE & PASSWORD SETTINGS
+          ==================================================================== */}
+      {activeView === 'profile' && isCafeAuthenticated && (
+        <div className="cafe-portal-container reports-container">
+          {renderPortalHeader()}
+
+          <OutletProfile
+            key={currentRestaurantId}
+            currentRestaurantId={currentRestaurantId}
+            onBackToKitchen={() => navigateTo('kitchen')}
+          />
+        </div>
+      )}
+
+      {/* ====================================================================
           MOBILE APPLICATION SLIDE-OUT MENU DRAWER
           ==================================================================== */}
       {(isCafeAuthenticated || (activeView === 'pos' && isPosAuthenticated)) && activeView !== 'customer' && activeView !== 'master' && isMobileMenuOpen && (
@@ -1369,6 +1410,28 @@ export default function App() {
                           </div>
                         </div>
                         {activeView === 'qr' ? (
+                          <span className="mobile-drawer-badge">ACTIVE</span>
+                        ) : (
+                          <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`mobile-drawer-item ${activeView === 'profile' ? 'active' : ''}`}
+                        onClick={() => navigateTo('profile')}
+                        id="mobile-drawer-profile-btn"
+                      >
+                        <div className="mobile-drawer-item-left">
+                          <span className="mobile-drawer-icon">
+                            <Store size={16} />
+                          </span>
+                          <div className="mobile-drawer-text">
+                            <strong>Profile</strong>
+                            <span>Details, Logo &amp; Change PINs</span>
+                          </div>
+                        </div>
+                        {activeView === 'profile' ? (
                           <span className="mobile-drawer-badge">ACTIVE</span>
                         ) : (
                           <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />

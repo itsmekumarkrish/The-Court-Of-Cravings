@@ -12,7 +12,7 @@ import {
 import {
   getOutlets, getCompanyConfig, subscribeToCompanyAndOutlets,
   syncCompanyAndOutletsFromCloud, createOutlet, updateOutlet,
-  deleteOutlet, updateCompanyConfig, PRIMARY_OUTLET
+  deleteOutlet, updateCompanyConfig, PRIMARY_OUTLET, DEFAULT_TAKE_ORDER_PIN
 } from '../services/outletService';
 import { copyMenuToOutlet, compressImageToDataUrl } from '../services/menuService';
 import { usePwaInstall } from '../hooks/usePwaInstall';
@@ -110,7 +110,12 @@ export default function MasterDashboard({
   const [editingOutlet, setEditingOutlet] = useState(null);
   const [outletName, setOutletName] = useState('');
   const [outletTagline, setOutletTagline] = useState('');
+  const [outletBranchName, setOutletBranchName] = useState('');
+  const [outletPhone, setOutletPhone] = useState('');
+  const [outletAddress, setOutletAddress] = useState('');
+  const [outletGstin, setOutletGstin] = useState('');
   const [outletPin, setOutletPin] = useState('');
+  const [outletTakeOrderPin, setOutletTakeOrderPin] = useState(DEFAULT_TAKE_ORDER_PIN);
   const [outletLogo, setOutletLogo] = useState('');
   const [outletIsActive, setOutletIsActive] = useState(true);
   const [starterMenuSourceId, setStarterMenuSourceId] = useState('');
@@ -440,7 +445,12 @@ export default function MasterDashboard({
     setEditingOutlet(null);
     setOutletName('');
     setOutletTagline('100% Pure Veg Kitchen');
+    setOutletBranchName('');
+    setOutletPhone('');
+    setOutletAddress('');
+    setOutletGstin('');
     setOutletPin('');
+    setOutletTakeOrderPin(DEFAULT_TAKE_ORDER_PIN);
     setOutletLogo('');
     setOutletIsActive(true);
     setStarterMenuSourceId('');
@@ -452,7 +462,12 @@ export default function MasterDashboard({
     setEditingOutlet(outlet);
     setOutletName(outlet.name);
     setOutletTagline(outlet.tagline || '');
+    setOutletBranchName(outlet.branchName || '');
+    setOutletPhone(outlet.phone || '');
+    setOutletAddress(outlet.address || '');
+    setOutletGstin(outlet.gstin || '');
     setOutletPin(outlet.staffPin || '');
+    setOutletTakeOrderPin(outlet.takeOrderPin || DEFAULT_TAKE_ORDER_PIN);
     setOutletLogo(outlet.logo || '');
     setOutletIsActive(outlet.isActive !== false);
     setStarterMenuSourceId('');
@@ -485,7 +500,12 @@ export default function MasterDashboard({
     }
     const cleanPin = outletPin.replace(/\D/g, '');
     if (cleanPin.length < 4) {
-      setOutletFormError('Outlet Staff PIN must be at least 4 digits.');
+      setOutletFormError('Cafe View PIN must be at least 4 digits.');
+      return;
+    }
+    const cleanTakeOrderPin = outletTakeOrderPin.replace(/\D/g, '');
+    if (cleanTakeOrderPin.length < 4) {
+      setOutletFormError('Take Order PIN must be at least 4 digits.');
       return;
     }
 
@@ -495,7 +515,12 @@ export default function MasterDashboard({
         await updateOutlet(editingOutlet.id, {
           name: outletName.trim(),
           tagline: outletTagline.trim() || 'Fresh Cafe & Kitchen',
+          branchName: outletBranchName.trim(),
+          phone: outletPhone.trim(),
+          address: outletAddress.trim(),
+          gstin: outletGstin.trim().toUpperCase(),
           staffPin: cleanPin,
+          takeOrderPin: cleanTakeOrderPin,
           logo: outletLogo,
           logoWhite: outletLogo,
           isActive: outletIsActive
@@ -505,7 +530,12 @@ export default function MasterDashboard({
         const created = await createOutlet({
           name: outletName.trim(),
           tagline: outletTagline.trim() || 'Fresh Cafe & Kitchen',
+          branchName: outletBranchName.trim(),
+          phone: outletPhone.trim(),
+          address: outletAddress.trim(),
+          gstin: outletGstin.trim().toUpperCase(),
           staffPin: cleanPin,
+          takeOrderPin: cleanTakeOrderPin,
           logo: outletLogo
         });
         if (starterMenuSourceId) {
@@ -1010,7 +1040,10 @@ export default function MasterDashboard({
                       {/* Tagline & Staff PIN Bar */}
                       <div className="master-outlet-meta-bar">
                         <span>{outlet.tagline || 'Fresh Kitchen'}</span>
-                        <span className="master-outlet-pin-chip">PIN: {outlet.staffPin}</span>
+                        <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                          <span className="master-outlet-pin-chip">Cafe PIN: {outlet.staffPin}</span>
+                          <span className="master-outlet-pin-chip">POS PIN: {outlet.takeOrderPin || DEFAULT_TAKE_ORDER_PIN}</span>
+                        </div>
                       </div>
 
                       {/* Visual Revenue Share Bar */}
@@ -1374,44 +1407,110 @@ export default function MasterDashboard({
                 </div>
               </div>
 
+              <div className="mm-field">
+                <label className="mm-field-label" htmlFor="master-outlet-name-input">Outlet Name *</label>
+                <input
+                  id="master-outlet-name-input"
+                  type="text"
+                  className="mm-input"
+                  placeholder="e.g. Spice Garden Kitchen"
+                  value={outletName}
+                  onChange={(e) => setOutletName(e.target.value)}
+                  required
+                />
+              </div>
+
               <div className="mm-form-grid-two">
                 <div className="mm-field">
-                  <label className="mm-field-label" htmlFor="master-outlet-name-input">Outlet Name *</label>
-                  <input
-                    id="master-outlet-name-input"
-                    type="text"
-                    className="mm-input"
-                    placeholder="e.g. Spice Garden Kitchen"
-                    value={outletName}
-                    onChange={(e) => setOutletName(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="mm-field">
-                  <label className="mm-field-label" htmlFor="master-outlet-pin-input">Staff PIN *</label>
+                  <label className="mm-field-label" htmlFor="master-outlet-pin-input">Cafe View PIN *</label>
                   <input
                     id="master-outlet-pin-input"
                     type="text"
                     inputMode="numeric"
                     className="mm-input"
-                    placeholder="e.g. 2468"
+                    placeholder="Kitchen/Admin (e.g. 2468)"
                     value={outletPin}
                     onChange={(e) => setOutletPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
                     required
                   />
                 </div>
+
+                <div className="mm-field">
+                  <label className="mm-field-label" htmlFor="master-outlet-takeorder-pin-input">Take Order PIN *</label>
+                  <input
+                    id="master-outlet-takeorder-pin-input"
+                    type="text"
+                    inputMode="numeric"
+                    className="mm-input"
+                    placeholder="Counter POS (e.g. 3752)"
+                    value={outletTakeOrderPin}
+                    onChange={(e) => setOutletTakeOrderPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="mm-form-grid-two">
+                <div className="mm-field">
+                  <label className="mm-field-label" htmlFor="master-outlet-tagline-input">Tagline / Subtitle</label>
+                  <input
+                    id="master-outlet-tagline-input"
+                    type="text"
+                    className="mm-input"
+                    placeholder="e.g. 100% Pure Veg Kitchen"
+                    value={outletTagline}
+                    onChange={(e) => setOutletTagline(e.target.value)}
+                  />
+                </div>
+
+                <div className="mm-field">
+                  <label className="mm-field-label" htmlFor="master-outlet-branch-input">Branch / Area (Optional)</label>
+                  <input
+                    id="master-outlet-branch-input"
+                    type="text"
+                    className="mm-input"
+                    placeholder="e.g. Indiranagar"
+                    value={outletBranchName}
+                    onChange={(e) => setOutletBranchName(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="mm-form-grid-two">
+                <div className="mm-field">
+                  <label className="mm-field-label" htmlFor="master-outlet-phone-input">Phone (Optional)</label>
+                  <input
+                    id="master-outlet-phone-input"
+                    type="tel"
+                    className="mm-input"
+                    placeholder="e.g. +91 98765 43210"
+                    value={outletPhone}
+                    onChange={(e) => setOutletPhone(e.target.value)}
+                  />
+                </div>
+
+                <div className="mm-field">
+                  <label className="mm-field-label" htmlFor="master-outlet-gstin-input">GSTIN (Optional)</label>
+                  <input
+                    id="master-outlet-gstin-input"
+                    type="text"
+                    className="mm-input"
+                    placeholder="e.g. 29ABCDE1234F1Z5"
+                    value={outletGstin}
+                    onChange={(e) => setOutletGstin(e.target.value.toUpperCase())}
+                  />
+                </div>
               </div>
 
               <div className="mm-field">
-                <label className="mm-field-label" htmlFor="master-outlet-tagline-input">Tagline / Subtitle</label>
+                <label className="mm-field-label" htmlFor="master-outlet-address-input">Address (Optional)</label>
                 <input
-                  id="master-outlet-tagline-input"
+                  id="master-outlet-address-input"
                   type="text"
                   className="mm-input"
-                  placeholder="e.g. 100% Pure Veg Kitchen"
-                  value={outletTagline}
-                  onChange={(e) => setOutletTagline(e.target.value)}
+                  placeholder="Shown on customer bills & profile"
+                  value={outletAddress}
+                  onChange={(e) => setOutletAddress(e.target.value)}
                 />
               </div>
 

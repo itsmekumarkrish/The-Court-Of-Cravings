@@ -120,6 +120,13 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
               {branchName}
             </p>
           )}
+          {(restaurant?.address || restaurant?.phone || restaurant?.gstin) && (
+            <p className="receipt-cafe-meta" style={{ fontSize: '0.72rem' }}>
+              {[restaurant?.address, restaurant?.phone ? `Ph: ${restaurant.phone}` : '', restaurant?.gstin ? `GSTIN: ${restaurant.gstin}` : '']
+                .filter(Boolean)
+                .join(' • ')}
+            </p>
+          )}
           <span className="receipt-veg-tag">🌿 {(restaurant?.tagline || '100% PURE VEGETARIAN').toUpperCase()}</span>
         </div>
 

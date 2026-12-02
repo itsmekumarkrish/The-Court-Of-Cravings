@@ -13,12 +13,17 @@ export const DEFAULT_COMPANY_CONFIG = {
   companyLogo: '/myfoodcart-square.jpg'
 };
 
+export const DEFAULT_TAKE_ORDER_PIN = '3752';
+
 export const PRIMARY_OUTLET = {
   id: 'court-diyanvi',
   name: 'The Court Of Cravings',
   shortName: 'The Court Of Cravings',
   tagline: '100% Pure Veg Cafe',
   branchName: '',
+  phone: '',
+  address: '',
+  gstin: '',
   currency: '₹',
   logo: '/logo.png',
   logoWhite: '/logo-white.png',
@@ -73,10 +78,14 @@ function normalizeOutletsMap(raw) {
       shortName: String(val.shortName || val.name || 'Outlet').trim(),
       tagline: String(val.tagline || '100% Pure Veg').trim(),
       branchName: String(val.branchName || '').trim(),
+      phone: String(val.phone || '').trim(),
+      address: String(val.address || '').trim(),
+      gstin: String(val.gstin || '').trim(),
       currency: val.currency || '₹',
       logo: val.logo || '',
       logoWhite: val.logoWhite || val.logo || '',
       staffPin: String(val.staffPin || '1234').trim(),
+      takeOrderPin: String(val.takeOrderPin || DEFAULT_TAKE_ORDER_PIN).trim(),
       hasCocHd: false,
       isPrimary: false,
       isActive: val.isActive !== false,
@@ -253,14 +262,21 @@ function getRawOutletsMap() {
 export async function createOutlet({
   name,
   tagline = 'Fresh Kitchen & Cafe',
+  branchName = '',
+  phone = '',
+  address = '',
+  gstin = '',
   staffPin = '1234',
+  takeOrderPin = DEFAULT_TAKE_ORDER_PIN,
   logo = '',
   currency = '₹'
 }) {
   const cleanName = String(name || '').trim();
   const cleanPin = String(staffPin || '').replace(/\D/g, '');
+  const cleanTakeOrderPin = String(takeOrderPin || DEFAULT_TAKE_ORDER_PIN).replace(/\D/g, '');
   if (!cleanName) throw new Error('Please enter the new outlet name.');
-  if (cleanPin.length < 4) throw new Error('Staff PIN must be at least 4 digits.');
+  if (cleanPin.length < 4) throw new Error('Cafe View PIN must be at least 4 digits.');
+  if (cleanTakeOrderPin.length < 4) throw new Error('Take Order PIN must be at least 4 digits.');
 
   const id = slugifyOutletId(cleanName);
   const newOutlet = {
@@ -268,11 +284,15 @@ export async function createOutlet({
     name: cleanName,
     shortName: cleanName,
     tagline: String(tagline || 'Fresh Kitchen & Cafe').trim(),
-    branchName: '',
+    branchName: String(branchName || '').trim(),
+    phone: String(phone || '').trim(),
+    address: String(address || '').trim(),
+    gstin: String(gstin || '').trim().toUpperCase(),
     currency: currency || '₹',
     logo: logo || '',
     logoWhite: logo || '',
     staffPin: cleanPin,
+    takeOrderPin: cleanTakeOrderPin,
     hasCocHd: false,
     isPrimary: false,
     isActive: true,
@@ -296,14 +316,23 @@ export async function updateOutlet(outletId, patch) {
   const cleanPin = patch.staffPin !== undefined
     ? String(patch.staffPin).replace(/\D/g, '')
     : existing.staffPin;
-  if (cleanPin.length < 4) throw new Error('Staff PIN must be at least 4 digits.');
+  const cleanTakeOrderPin = patch.takeOrderPin !== undefined
+    ? String(patch.takeOrderPin).replace(/\D/g, '')
+    : (existing.takeOrderPin || DEFAULT_TAKE_ORDER_PIN);
+  if (cleanPin.length < 4) throw new Error('Cafe View PIN must be at least 4 digits.');
+  if (cleanTakeOrderPin.length < 4) throw new Error('Take Order PIN must be at least 4 digits.');
 
   const updated = {
     ...existing,
     ...patch,
     id: outletId,
     shortName: String(patch.name || existing.name).trim(),
+    branchName: patch.branchName !== undefined ? String(patch.branchName || '').trim() : (existing.branchName || ''),
+    phone: patch.phone !== undefined ? String(patch.phone || '').trim() : (existing.phone || ''),
+    address: patch.address !== undefined ? String(patch.address || '').trim() : (existing.address || ''),
+    gstin: patch.gstin !== undefined ? String(patch.gstin || '').trim().toUpperCase() : (existing.gstin || ''),
     staffPin: cleanPin,
+    takeOrderPin: cleanTakeOrderPin,
     hasCocHd: outletId === PRIMARY_OUTLET.id,
     isPrimary: outletId === PRIMARY_OUTLET.id,
     updatedAt: new Date().toISOString()

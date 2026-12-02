@@ -115,12 +115,18 @@ function formatReceiptDateTime(createdAt) {
 export function generatePlainTextReceipt(order, restaurant) {
   const branchName = restaurant?.branchName || '';
   const restName = restaurant?.name || 'THE COURT OF CRAVINGS';
+  const addressLine = restaurant?.address ? String(restaurant.address).trim() : '';
+  const phoneLine = restaurant?.phone ? `Ph: ${String(restaurant.phone).trim()}` : '';
+  const gstinLine = restaurant?.gstin ? `GSTIN: ${String(restaurant.gstin).trim()}` : '';
   const { dateOnly, timeOnly } = formatReceiptDateTime(order.createdAt);
 
   const lines = [
     '================================',
     `     ${restName.toUpperCase()}     `,
     ...(branchName ? [`      ${branchName}      `] : []),
+    ...(addressLine ? [addressLine] : []),
+    ...(phoneLine ? [phoneLine] : []),
+    ...(gstinLine ? [gstinLine] : []),
     '    100% Pure Vegetarian Cafe   ',
     '================================',
     formatTwoColumns(`Token: #${order.id}`, order.orderType === 'hd' ? 'COC HD' : `Table ${order.tableNo || 'N/A'}`),
@@ -176,11 +182,20 @@ export function buildEscPosBuffer(order, restaurant) {
   parts.push(new Uint8Array([0x1d, 0x21, 0x01]));
   parts.push(encoder.encode(`${restName}\r\n`));
 
-  // GS ! 0x00 + ESC E 0 : Normal size & normal weight for optional branch and veg tagline
+  // GS ! 0x00 + ESC E 0 : Normal size & normal weight for optional branch, contact, and veg tagline
   parts.push(new Uint8Array([0x1d, 0x21, 0x00]));
   parts.push(new Uint8Array([0x1b, 0x45, 0x00]));
   if (branchName) {
     parts.push(encoder.encode(`${branchName}\r\n`));
+  }
+  if (restaurant?.address) {
+    parts.push(encoder.encode(`${String(restaurant.address).trim()}\r\n`));
+  }
+  if (restaurant?.phone) {
+    parts.push(encoder.encode(`Ph: ${String(restaurant.phone).trim()}\r\n`));
+  }
+  if (restaurant?.gstin) {
+    parts.push(encoder.encode(`GSTIN: ${String(restaurant.gstin).trim()}\r\n`));
   }
   parts.push(encoder.encode('100% Pure Vegetarian\r\n'));
 
