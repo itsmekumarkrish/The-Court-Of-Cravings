@@ -11,10 +11,40 @@ android {
         applicationId = "com.myfoodcart.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
+    }
 
-        buildConfigField("String", "APP_BASE_URL", "\"https://myfoodcart-hub.vercel.app/master/\"")
+    flavorDimensions += "brand"
+    productFlavors {
+        create("myfoodcart") {
+            dimension = "brand"
+            applicationId = "com.myfoodcart.app"
+            resValue("string", "app_name", "Myfoodcart")
+            buildConfigField("String", "APP_BASE_URL", "\"https://myfoodcart-hub.vercel.app/master/\"")
+            buildConfigField("String", "APP_LOADING_TEXT", "\"Loading Myfoodcart...\"")
+        }
+        create("talabCafe") {
+            dimension = "brand"
+            applicationId = "com.myfoodcart.talabcafe"
+            resValue("string", "app_name", "Talab Cafe")
+            buildConfigField("String", "APP_BASE_URL", "\"https://myfoodcart-hub.vercel.app/u/talab-cafe-4827/\"")
+            buildConfigField("String", "APP_LOADING_TEXT", "\"Loading Talab Cafe...\"")
+        }
+        create("talabCafeKitchen") {
+            dimension = "brand"
+            applicationId = "com.myfoodcart.talabcafe.kitchen"
+            resValue("string", "app_name", "Talab Cafe Kitchen")
+            buildConfigField("String", "APP_BASE_URL", "\"https://myfoodcart-hub.vercel.app/u/talab-cafe-4827/?view=kitchen\"")
+            buildConfigField("String", "APP_LOADING_TEXT", "\"Loading Talab Cafe Kitchen...\"")
+        }
+        create("talabCafePos") {
+            dimension = "brand"
+            applicationId = "com.myfoodcart.talabcafe.pos"
+            resValue("string", "app_name", "Talab Cafe POS")
+            buildConfigField("String", "APP_BASE_URL", "\"https://myfoodcart-hub.vercel.app/u/talab-cafe-4827/?view=pos\"")
+            buildConfigField("String", "APP_LOADING_TEXT", "\"Loading Talab Cafe POS...\"")
+        }
     }
 
     buildTypes {

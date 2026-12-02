@@ -1,4 +1,4 @@
-name: Build Myfoodcart Android APK
+name: Build Myfoodcart & Talab Cafe Android APKs
 
 on:
   workflow_dispatch:
@@ -31,12 +31,30 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK
+      - name: Build Debug APKs (Myfoodcart + Talab Cafe Suite)
         working-directory: android-app
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleMyfoodcartDebug assembleTalabCafeDebug assembleTalabCafeKitchenDebug assembleTalabCafePosDebug --no-daemon
 
-      - name: Upload Downloadable APK
+      - name: Upload Myfoodcart Master APK
         uses: actions/upload-artifact@v4
         with:
           name: myfoodcart-android-debug-apk
-          path: android-app/app/build/outputs/apk/debug/app-debug.apk
+          path: android-app/app/build/outputs/apk/myfoodcart/debug/*.apk
+
+      - name: Upload Talab Cafe Menu APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: talab-cafe-android-debug-apk
+          path: android-app/app/build/outputs/apk/talabCafe/debug/*.apk
+
+      - name: Upload Talab Cafe Kitchen APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: talab-cafe-kitchen-android-debug-apk
+          path: android-app/app/build/outputs/apk/talabCafeKitchen/debug/*.apk
+
+      - name: Upload Talab Cafe POS APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: talab-cafe-pos-android-debug-apk
+          path: android-app/app/build/outputs/apk/talabCafePos/debug/*.apk

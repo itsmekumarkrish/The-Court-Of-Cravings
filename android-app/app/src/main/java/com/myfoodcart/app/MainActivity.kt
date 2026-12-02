@@ -79,7 +79,7 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 val spinner = ProgressBar(this@MainActivity)
                 val label = TextView(this@MainActivity).apply {
-                    text = "Loading Myfoodcart..."
+                    text = BuildConfig.APP_LOADING_TEXT
                     setTextColor(Color.parseColor("#E5D5B8"))
                     textSize = 15f
                     setPadding(0, 28, 0, 0)
