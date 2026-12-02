@@ -11,7 +11,7 @@ import MasterDashboard from './components/MasterDashboard';
 import MasterAuthModal from './components/MasterAuthModal';
 import OutletProfile from './components/OutletProfile';
 import {
-  syncOrdersFromCloud, playNewOrderAlert, unlockAudio, playChime,
+  playNewOrderAlert, unlockAudio, playChime,
   VOICE_OPTIONS, getVoicePreference, setVoicePreference, speakNewOrder
 } from './services/orderService';
 import {
@@ -395,8 +395,6 @@ export default function App() {
   }, []);
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isDrawerSyncing, setIsDrawerSyncing] = useState(false);
-  const [drawerSyncDone, setDrawerSyncDone] = useState(false);
 
   // Shared Kitchen Feed audio & printer controls (accessible from both desktop bar and mobile ☰ drawer)
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -633,18 +631,6 @@ export default function App() {
       return;
     }
     navigateTo('customer');
-  };
-
-  const handleMobileDrawerSync = async () => {
-    if (isDrawerSyncing) return;
-    setIsDrawerSyncing(true);
-    setDrawerSyncDone(false);
-    await syncOrdersFromCloud(currentRestaurantId);
-    setTimeout(() => {
-      setIsDrawerSyncing(false);
-      setDrawerSyncDone(true);
-      setTimeout(() => setDrawerSyncDone(false), 1800);
-    }, 500);
   };
 
   const handleAuthSuccess = () => {
@@ -1180,24 +1166,6 @@ export default function App() {
                   <div className="mobile-drawer-list">
                     <button
                       type="button"
-                      className={`mobile-drawer-item ${drawerSyncDone ? 'sync-done' : ''}`}
-                      onClick={handleMobileDrawerSync}
-                      id="mobile-drawer-sync-btn"
-                    >
-                      <div className="mobile-drawer-item-left">
-                        <span className="mobile-drawer-icon">
-                          <RefreshCw size={16} className={isDrawerSyncing ? 'spin-icon' : ''} />
-                        </span>
-                        <div className="mobile-drawer-text">
-                          <strong>{isDrawerSyncing ? 'Syncing Orders...' : drawerSyncDone ? 'Orders Synced' : 'Sync'}</strong>
-                          <span>Refresh live cloud order stream</span>
-                        </div>
-                      </div>
-                      <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
-                    </button>
-
-                    <button
-                      type="button"
                       className="mobile-drawer-item"
                       onClick={handleToggleSound}
                       id="mobile-drawer-sound-btn"
@@ -1499,8 +1467,8 @@ export default function App() {
                         <RefreshCw size={16} className={isSyncingApp ? 'spin-icon' : ''} />
                       </span>
                       <div className="mobile-drawer-text">
-                        <strong>{isSyncingApp ? 'Updating App...' : 'Sync'}</strong>
-                        <span>Update app to latest changes</span>
+                        <strong>{isSyncingApp ? 'Syncing...' : 'Sync'}</strong>
+                        <span>Update app, orders &amp; menus</span>
                       </div>
                     </div>
                     <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   ArrowLeft, Upload, Loader2, CheckCircle2, Lock, Eye, EyeOff,
-  Copy, Check, Building2, ShieldCheck, Store
+  ShieldCheck, Store
 } from 'lucide-react';
 import {
   PRIMARY_OUTLET,
@@ -36,7 +36,6 @@ export default function OutletProfile({
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
-  const [copiedLink, setCopiedLink] = useState(false);
   const logoInputRef = useRef(null);
 
   useEffect(() => {
@@ -46,27 +45,6 @@ export default function OutletProfile({
     });
     return () => unsub();
   }, [currentRestaurantId]);
-
-  const shareUrl = (() => {
-    if (typeof window === 'undefined') return '';
-    const host = window.location.hostname.toLowerCase();
-    const isHubHost = host.startsWith('myfoodcart-') || host.startsWith('hoas-') ||
-      window.location.pathname.startsWith('/master') || window.location.pathname.startsWith('/u/');
-    return isHubHost
-      ? `${window.location.origin}/u/${encodeURIComponent(outlet.id)}/`
-      : `${window.location.origin}/?outlet=${encodeURIComponent(outlet.id)}`;
-  })();
-
-  const handleCopyLink = async () => {
-    if (!shareUrl) return;
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2000);
-    } catch {
-      window.prompt('Copy Customer Menu Link:', shareUrl);
-    }
-  };
 
   const handleLogoChange = async (e) => {
     const file = e.target.files?.[0];
@@ -331,36 +309,7 @@ export default function OutletProfile({
           </div>
         </div>
 
-        {/* 2. Account Info (Read-Only) */}
-        <div className="report-box" style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: 'var(--color-espresso)' }}>
-            <Building2 size={17} color="#926E38" />
-            <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: '800' }}>Account Info</h3>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', fontSize: '0.82rem' }}>
-            <div>
-              <span style={{ color: '#78716C' }}>Outlet ID: </span>
-              <strong>{outlet.id}</strong>
-            </div>
-            <button
-              type="button"
-              onClick={handleCopyLink}
-              className="reports-action-btn secondary"
-              id="profile-copy-link-btn"
-            >
-              {copiedLink ? <Check size={13} color="#15803D" /> : <Copy size={13} />}
-              <span>{copiedLink ? 'Copied Menu Link' : 'Copy Customer Menu Link'}</span>
-            </button>
-          </div>
-          {shareUrl && (
-            <div style={{ fontSize: '0.74rem', color: '#78716C', wordBreak: 'break-all' }}>
-              {shareUrl}
-            </div>
-          )}
-        </div>
-
-        {/* 3. Change Passwords (PIN Security) */}
+        {/* 2. Change Passwords (PIN Security) */}
         <div className="report-box" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: 'var(--color-espresso)' }}>
             <ShieldCheck size={17} color="#926E38" />

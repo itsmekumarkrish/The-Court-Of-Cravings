@@ -1778,18 +1778,23 @@ export default function MasterDashboard({
                   <button
                     type="button"
                     className="mobile-drawer-item"
-                    onClick={() => {
+                    disabled={isSyncingApp}
+                    onClick={async () => {
+                      if (isSyncingApp) return;
+                      setIsSyncingApp(true);
                       setIsMobileMasterMenuOpen(false);
-                      handleRefreshAll();
+                      showToast('Syncing latest app, orders & menus...');
+                      await syncAppAndCloudData();
                     }}
+                    id="master-drawer-sync-app-btn"
                   >
                     <div className="mobile-drawer-item-left">
                       <span className="mobile-drawer-icon">
-                        <RefreshCw size={16} className={isRefreshing ? 'spin-icon' : ''} />
+                        <RefreshCw size={16} className={isSyncingApp ? 'spin-icon' : ''} />
                       </span>
                       <div className="mobile-drawer-text">
-                        <strong>Sync All</strong>
-                        <span>Refresh orders, outlets & menus</span>
+                        <strong>{isSyncingApp ? 'Syncing...' : 'Sync'}</strong>
+                        <span>Update app, orders, outlets &amp; menus</span>
                       </div>
                     </div>
                     <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
@@ -1810,31 +1815,6 @@ export default function MasterDashboard({
                       <div className="mobile-drawer-text">
                         <strong>Export All CSV</strong>
                         <span>Download combined company report</span>
-                      </div>
-                    </div>
-                    <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
-                  </button>
-
-                  <button
-                    type="button"
-                    className="mobile-drawer-item"
-                    disabled={isSyncingApp}
-                    onClick={async () => {
-                      if (isSyncingApp) return;
-                      setIsSyncingApp(true);
-                      setIsMobileMasterMenuOpen(false);
-                      showToast('Syncing latest app updates...');
-                      await syncAppAndCloudData();
-                    }}
-                    id="master-drawer-sync-app-btn"
-                  >
-                    <div className="mobile-drawer-item-left">
-                      <span className="mobile-drawer-icon">
-                        <RefreshCw size={16} className={isSyncingApp ? 'spin-icon' : ''} />
-                      </span>
-                      <div className="mobile-drawer-text">
-                        <strong>{isSyncingApp ? 'Updating App...' : 'Sync'}</strong>
-                        <span>Update app to latest changes</span>
                       </div>
                     </div>
                     <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
