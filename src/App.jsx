@@ -30,7 +30,8 @@ import {
 import {
   ChefHat, QrCode, Smartphone, Lock, BarChart3, FileText, UtensilsCrossed,
   Menu, X, RefreshCw, ChevronRight, Building2, ShoppingBag, Columns2,
-  Volume2, VolumeX, Bell, Mic, Printer, Bluetooth, ChevronDown, Store
+  Volume2, VolumeX, Bell, Mic, Printer, Bluetooth, ChevronDown, Store,
+  Maximize2, Minimize2
 } from 'lucide-react';
 import { syncAppAndCloudData } from './utils/appSync';
 
@@ -44,6 +45,17 @@ const AUTH_STORAGE_KEY = 'coc_cafe_authenticated_v1';
 const MASTER_AUTH_STORAGE_KEY = 'coc_master_authenticated_v1';
 const AUTO_PRINT_MODE_KEY = 'coc_auto_print_bill_mode_v1';
 const DEFAULT_TAKE_ORDER_PIN = '3752';
+const FULLSCREEN_PREF_KEY = 'coc_desktop_fullscreen_pref_v1';
+
+const isDesktopStandalonePwa = () => {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  if (window.MyfoodcartWindowsPrinter || window.MyfoodcartAndroidPrinter) return false;
+  if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return false;
+  return Boolean(
+    window.matchMedia?.('(display-mode: standalone)')?.matches ||
+    window.matchMedia?.('(display-mode: window-controls-overlay)')?.matches
+  );
+};
 
 const getOutletAuthStorageKey = (outletId) =>
   outletId === PRIMARY_OUTLET.id ? AUTH_STORAGE_KEY : `coc_cafe_authenticated_v1_${outletId}`;
@@ -189,6 +201,9 @@ export default function App() {
     return isMasterRouteTarget() && sessionStorage.getItem(MASTER_AUTH_STORAGE_KEY) !== 'true';
   });
   const [isSyncingApp, setIsSyncingApp] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(() => (
+    typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
+  ));
 
   const [activeView, setActiveView] = useState(() => {
     if (typeof window === 'undefined') return 'customer';
@@ -251,6 +266,50 @@ export default function App() {
     );
     return () => unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const syncFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', syncFs);
+
+    let attempted = false;
+    const onFirstInteract = (e) => {
+      if (attempted) return;
+      if (!isDesktopStandalonePwa()) return;
+      if (localStorage.getItem(FULLSCREEN_PREF_KEY) === 'off') return;
+      if (document.fullscreenElement) {
+        attempted = true;
+        return;
+      }
+      const targetEl = e.target instanceof Element ? e.target : null;
+      if (targetEl && targetEl.closest('button[id*="printer"], button[id*="port"], #nav-fullscreen-btn')) {
+        return;
+      }
+      attempted = true;
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    };
+
+    window.addEventListener('click', onFirstInteract, true);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      window.removeEventListener('click', onFirstInteract, true);
+    };
+  }, []);
+
+  const handleToggleFullscreen = async () => {
+    if (typeof document === 'undefined') return;
+    try {
+      if (document.fullscreenElement) {
+        localStorage.setItem(FULLSCREEN_PREF_KEY, 'off');
+        await document.exitFullscreen();
+      } else {
+        localStorage.setItem(FULLSCREEN_PREF_KEY, 'on');
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen rejection if unsupported
+    }
+  };
 
   const activeOutlet = outlets.find(o => o.id === currentRestaurantId) || getOutletById(currentRestaurantId);
   const currentRole = isMasterAuthenticated
@@ -761,6 +820,18 @@ export default function App() {
           >
             <Smartphone size={14} />
             <span>Menu</span>
+          </button>
+        )}
+        {typeof document !== 'undefined' && typeof document.documentElement?.requestFullscreen === 'function' && (
+          <button
+            type="button"
+            className="btn-admin-nav"
+            onClick={handleToggleFullscreen}
+            title={isFullscreen ? 'Exit Fullscreen (Esc / F11)' : 'Fullscreen (Hide top bar)'}
+            id="nav-fullscreen-btn"
+          >
+            {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            <span>{isFullscreen ? 'Exit Full' : 'Fullscreen'}</span>
           </button>
         )}
         <button
