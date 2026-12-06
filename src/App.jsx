@@ -1721,7 +1721,7 @@ export default function App() {
                   ? `${activeOutlet.name} • Enter Cashier or Admin PIN`
                   : `${activeOutlet.name} • Staff Portal`
             }
-            submitLabel={targetViewForModal === 'pos' ? 'Click to Open Counter POS (Enter ↵)' : 'Click to Unlock Portal (Enter ↵)'}
+            submitLabel={targetViewForModal === 'pos' ? 'Open Counter POS' : 'Unlock Portal'}
             cancelLabel={isPosAuthenticated && !isCafeAuthenticated ? 'Return to Counter POS' : activeOutlet.defaultView === 'pos' ? 'Close Keypad' : 'Return to Menu'}
             onSuccess={handleAuthSuccess}
             onCancel={handleAuthCancel}

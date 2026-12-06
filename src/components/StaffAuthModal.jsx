@@ -218,18 +218,18 @@ function StaffAuthModalContent({
         >
           {isUnlocked ? (
             <>
-              <Check size={18} />
-              <span>Unlocking Dashboard...</span>
+              <Check size={17} />
+              <span>Unlocking...</span>
             </>
           ) : isReady ? (
             <>
-              <Unlock size={18} />
-              <span>{submitLabel || 'Click to Unlock (Enter ↵)'}</span>
+              <Unlock size={17} />
+              <span>{submitLabel || 'Unlock Portal'}</span>
             </>
           ) : (
             <>
               <Lock size={16} />
-              <span>Unlock Portal (Enter ↵)</span>
+              <span>Unlock Portal</span>
             </>
           )}
         </button>

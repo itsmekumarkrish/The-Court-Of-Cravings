@@ -2323,20 +2323,26 @@ select {
 .btn-submit-unlock {
   width: 100%;
   max-width: 270px;
-  height: 44px;
+  min-height: 44px;
+  padding: 0 1rem;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.16);
   color: rgba(255, 255, 255, 0.75);
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
+  white-space: nowrap;
   margin-bottom: 0.65rem;
   cursor: pointer;
   transition: all 0.2s ease;
+}
+
+.btn-submit-unlock svg {
+  flex-shrink: 0;
 }
 
 .btn-submit-unlock:hover {
