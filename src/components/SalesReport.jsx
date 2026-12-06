@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { 
-  Download, Printer, ArrowLeft, RefreshCw, 
+  Download, Printer, RefreshCw, 
   Calendar, FileSpreadsheet, Search, CheckCircle2, Clock, Trash2,
   X, Bluetooth, AlertCircle, Loader2, TrendingUp, CalendarDays, Building2,
   Banknote, Smartphone, FileText
@@ -74,7 +74,6 @@ function filterOrders(orders, restaurantId, dateRange, customFrom, customTo, rep
 
 export default function SalesReport({ 
   currentRestaurantId = 'court-diyanvi',
-  onBackToKitchen,
   onOpenStatement
 }) {
   const [orders, setOrders] = useState(() => getAllOrders(currentRestaurantId));
@@ -432,18 +431,9 @@ export default function SalesReport({
 
   return (
     <div className="reports-page-wrapper">
-      {/* Clean Single Toolbar (Eliminating redundant dark box header) */}
+      {/* Clean Single Toolbar */}
       <div className="reports-toolbar-card no-print">
         <div className="reports-toolbar-left">
-          <button 
-            onClick={onBackToKitchen}
-            className="reports-nav-back-pill"
-            title="Return to Kitchen Orders Feed"
-            id="back-to-kitchen-btn"
-          >
-            <ArrowLeft size={14} />
-            <span>Kitchen</span>
-          </button>
           <div>
             <h2 className="reports-headline">
               {reportMode === 'hd' ? 'COC HD — Hotel Activity Report' : 'Sales & Orders Audit Report'}
