@@ -248,7 +248,7 @@ export function generatePlainTextReceipt(order, restaurant) {
       compact && text.length > 32 ? text : centerThermalText(text, 32)
     ),
     '================================',
-    formatTwoColumns(`Token: #${order.id}`, order.orderType === 'hd' ? 'COC HD' : `Table ${order.tableNo || 'N/A'}`),
+    formatTwoColumns(`Token: ${order.id}`, order.orderType === 'hd' ? 'COC HD' : `Table ${order.tableNo || 'N/A'}`),
     formatTwoColumns(`Date: ${dateOnly}`, timeOnly),
     '--------------------------------',
     `${'Item'.padEnd(20)} ${'Qty'.padStart(3)} ${'Total'.padStart(7)}`,
@@ -652,7 +652,7 @@ export function buildEscPosBuffer(order, restaurant, headerRasterBytes = null, p
     : order.orderSource === 'cafe-pos'
     ? 'Counter POS'
     : `Table ${order.tableNo || 'N/A'}`;
-  parts.push(encoder.encode(`${formatTwoColumns(`Token: #${order.id}`, rightOrderTag, cols)}\r\n`));
+  parts.push(encoder.encode(`${formatTwoColumns(`Token: ${order.id}`, rightOrderTag, cols)}\r\n`));
   parts.push(encoder.encode(`${formatTwoColumns(`Date: ${dateOnly}`, timeOnly, cols)}\r\n`));
   if (order.paymentMethod === 'cash' || order.paymentMethod === 'upi') {
     const payLabel = order.paymentMethod === 'upi' ? 'ONLINE (UPI)' : 'CASH';
@@ -1166,7 +1166,7 @@ export async function buildWindowsThermalReceiptHtml(order, restaurant, paperWid
   <div class="slip">
     ${headerHtml}
     <div class="sep-eq"></div>
-    <div class="meta-row"><span>Token: #${escapeReceiptHtml(order.id)}</span><span>${escapeReceiptHtml(rightOrderTag)}</span></div>
+    <div class="meta-row"><span>Token: ${escapeReceiptHtml(order.id)}</span><span>${escapeReceiptHtml(rightOrderTag)}</span></div>
     <div class="meta-row"><span>Date: ${escapeReceiptHtml(dateOnly)}</span><span>${escapeReceiptHtml(timeOnly)}</span></div>
     ${payLabel ? `<div class="meta-row"><span>Payment Mode:</span><span>${escapeReceiptHtml(payLabel)}</span></div>` : ''}
     <div class="sep-dash"></div>

@@ -187,7 +187,7 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
         <div className="receipt-meta-grid">
           <div>
             <span>Token Number</span>
-            <strong>#{order.id}</strong>
+            <strong>{order.id}</strong>
           </div>
           <div>
             <span>Date & Time</span>

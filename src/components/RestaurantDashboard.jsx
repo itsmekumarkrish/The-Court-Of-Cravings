@@ -567,7 +567,7 @@ export default function RestaurantDashboard({
                   >
                     <div className="ticket-top-row">
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                        <span className="ticket-token">Token #{order.id}</span>
+                        <span className="ticket-token">Token {order.id}</span>
                         {isTopOrder && (
                           <span className="badge-new-arrival">
                             <Sparkles size={10} /> NEWEST

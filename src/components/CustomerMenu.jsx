@@ -280,7 +280,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
               <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: '#78716C', fontWeight: '800' }}>
                 {placedOrder.orderType === 'hd' ? 'COC HD REFERENCE' : 'YOUR TOKEN NUMBER'}
               </span>
-              <div className="token-number">#{placedOrder.id}</div>
+              <div className="token-number">{placedOrder.id}</div>
             </div>
 
             <div style={{ textAlign: 'left', borderTop: '1px dashed #E7E2DC', paddingTop: '0.75rem', marginTop: '0.75rem' }}>
@@ -299,7 +299,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
             <p style={{ fontSize: '0.75rem', color: '#15803D', fontWeight: '700', marginTop: '1rem' }}>
               {placedOrder.orderType === 'hd'
                 ? '🏨 View this order anytime inside Reports → COC HD'
-                : `🔔 Please collect your food at the counter when Token #${placedOrder.id} is called!`}
+                : `🔔 Please collect your food at the counter when Token ${placedOrder.id} is called!`}
             </p>
           </div>
 

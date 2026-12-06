@@ -878,7 +878,7 @@ export default function CafeOrderTaking({
               )}
               <h2 className="receipt-cafe-title">
                 {billedOrder
-                  ? `TOKEN #${billedOrder.id}`
+                  ? `TOKEN ${billedOrder.id}`
                   : isHdMode
                   ? 'COC HD BILL'
                   : 'COUNTER BILL'}

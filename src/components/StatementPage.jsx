@@ -370,7 +370,7 @@ export default function StatementPage({
                       {day.orders.map(order => (
                         <div key={order.id} className="statement-order-line">
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', minWidth: 0 }}>
-                            <strong className="table-token-badge">#{order.id}</strong>
+                            <strong className="table-token-badge">{order.id}</strong>
                             <span style={{ fontSize: '0.72rem', color: '#57534E', fontWeight: '600' }}>
                               {formatTime(order.createdAt)}
                             </span>

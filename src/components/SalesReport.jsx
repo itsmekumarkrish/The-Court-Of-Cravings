@@ -1126,7 +1126,7 @@ export default function SalesReport({
                         title="Click to view full guest receipt & bill"
                       >
                         <td>
-                          <strong className="table-token-badge">#{order.id}</strong>
+                          <strong className="table-token-badge">{order.id}</strong>
                         </td>
                         <td>
                           <div style={{ fontSize: '0.8rem', fontWeight: '600', whiteSpace: 'nowrap' }}>{date}</div>
@@ -1247,7 +1247,7 @@ export default function SalesReport({
                     <div className="ledger-mobile-top">
                       <div className="ledger-mobile-meta">
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                          <strong className="table-token-badge">#{order.id}</strong>
+                          <strong className="table-token-badge">{order.id}</strong>
                           <span className={`ticket-status-tag ${order.status}`}>
                             {order.status === 'new' && 'NEW'}
                             {order.status === 'preparing' && 'COOKING'}
