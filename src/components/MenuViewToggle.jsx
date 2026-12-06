@@ -16,8 +16,15 @@ const POS_MODES = [
 /**
  * Compact [ List | Grid ] or POS [ List | 3 Grid | 6 Grid | 8 Grid ] segmented switch beside search bar.
  */
-export default function MenuViewToggle({ viewMode, onChange, idPrefix = 'menu', showGrid8 = false }) {
-  const modes = showGrid8 ? POS_MODES : BASE_MODES;
+export default function MenuViewToggle({
+  viewMode,
+  onChange,
+  idPrefix = 'menu',
+  showGrid8 = false,
+  hideGrid8 = false
+}) {
+  const base = showGrid8 ? POS_MODES : BASE_MODES;
+  const modes = hideGrid8 ? base.filter((m) => m.value !== 'grid-8') : base;
 
   return (
     <div className="view-mode-toggle" role="group" aria-label="Menu view mode">

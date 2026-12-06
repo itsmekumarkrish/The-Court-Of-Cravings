@@ -68,6 +68,10 @@ export default function CafeOrderTaking({
     const stored = localStorage.getItem(POS_VIEW_MODE_KEY);
     return Object.hasOwn(POS_GRID_CLASS, stored) ? stored : 'list';
   });
+  const [isMobileViewport, setIsMobileViewport] = useState(() => (
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 680px)').matches : false
+  ));
+  const effectiveViewMode = isMobileViewport && viewMode === 'grid-8' ? 'grid' : viewMode;
   const handleSetViewMode = (mode) => {
     setViewMode(mode);
     if (typeof window !== 'undefined') {
@@ -110,6 +114,14 @@ export default function CafeOrderTaking({
       unsubMenu();
       unsubOutlets();
     };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const mq = window.matchMedia('(max-width: 680px)');
+    const onChange = (e) => setIsMobileViewport(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
   }, []);
 
   useEffect(() => {
@@ -577,7 +589,13 @@ export default function CafeOrderTaking({
                   </button>
                 )}
               </div>
-              <MenuViewToggle viewMode={viewMode} onChange={handleSetViewMode} idPrefix="pos" showGrid8 />
+              <MenuViewToggle
+                viewMode={effectiveViewMode}
+                onChange={handleSetViewMode}
+                idPrefix="pos"
+                showGrid8
+                hideGrid8={isMobileViewport}
+              />
             </div>
 
             {!isHdMode ? (
@@ -662,7 +680,7 @@ export default function CafeOrderTaking({
                     <span>{catName}</span>
                   </div>
 
-                  <div className={`pos-dishes-grid ${POS_GRID_CLASS[viewMode] || ''}`}>
+                  <div className={`pos-dishes-grid ${POS_GRID_CLASS[effectiveViewMode] || ''}`}>
                     {dishes.map(dish => (
                       <MenuDishCard
                         key={dish.id}
@@ -670,7 +688,7 @@ export default function CafeOrderTaking({
                         currency={restaurant.currency}
                         qty={cart[dish.id] || 0}
                         onUpdateQuantity={updateQuantity}
-                        viewMode={viewMode}
+                        viewMode={effectiveViewMode}
                         addButtonId={`pos-add-${dish.id}`}
                         lazyImage
                       />
