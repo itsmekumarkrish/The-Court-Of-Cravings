@@ -3,7 +3,7 @@ import {
   Download, Printer, RefreshCw, 
   Calendar, FileSpreadsheet, Search, CheckCircle2, Clock, Trash2,
   X, Bluetooth, AlertCircle, Loader2, TrendingUp, CalendarDays, Building2,
-  Banknote, Smartphone, FileText
+  Banknote, Smartphone
 } from 'lucide-react';
 import { getOutletById } from '../services/outletService';
 import { getAllOrders, subscribeToOrders, deleteOrder, syncOrdersFromCloud, isHDOrder } from '../services/orderService';
@@ -73,8 +73,7 @@ function filterOrders(orders, restaurantId, dateRange, customFrom, customTo, rep
 }
 
 export default function SalesReport({ 
-  currentRestaurantId = 'court-diyanvi',
-  onOpenStatement
+  currentRestaurantId = 'court-diyanvi'
 }) {
   const [orders, setOrders] = useState(() => getAllOrders(currentRestaurantId));
   const [reportMode, setReportMode] = useState('regular'); // 'regular' | 'hd'
@@ -541,19 +540,6 @@ export default function SalesReport({
             <Calendar size={15} color="var(--color-gold)" />
             <span>Report Period:</span>
           </div>
-
-          {onOpenStatement && (
-            <button
-              type="button"
-              onClick={onOpenStatement}
-              className="reports-period-pill reports-statement-pill"
-              id="filter-pill-statement"
-              title="Open Dedicated Daily Statement Page"
-            >
-              <FileText size={12} />
-              <span>Statement</span>
-            </button>
-          )}
         </div>
 
         <div className="reports-pill-group">

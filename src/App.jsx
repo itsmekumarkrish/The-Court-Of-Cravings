@@ -1137,9 +1137,6 @@ export default function App() {
 
           <SalesReport 
             currentRestaurantId={currentRestaurantId}
-            onBackToKitchen={() => navigateTo(canView('kitchen') ? 'kitchen' : 'pos')}
-            onBackToMenu={() => navigateTo(activeOutlet.defaultView === 'pos' && canView('pos') ? 'pos' : 'customer')}
-            onOpenStatement={canView('statement') ? () => navigateTo('statement') : null}
           />
         </div>
       )}
