@@ -28,6 +28,21 @@ const COC_ICONS = [
   }
 ];
 
+const MYSURU_EXPRESS_ICONS = [
+  {
+    src: '/mysuru-express-app-icon-192.png',
+    sizes: '192x192',
+    type: 'image/png',
+    purpose: 'any maskable'
+  },
+  {
+    src: '/mysuru-express-app-icon.png',
+    sizes: '512x512',
+    type: 'image/png',
+    purpose: 'any maskable'
+  }
+];
+
 async function fetchOutletName(outletId) {
   if (!outletId) return '';
   try {
@@ -132,21 +147,24 @@ export default async function handler(req, res) {
     };
   } else {
     const resolvedName = rawName || (await fetchOutletName(outlet)) || formatSlugName(outlet);
+    const normalizedView = view === 'admin' || view === 'owner' ? 'reports' : view;
     const baseScope = useIsolatedScope ? `/u/${encodeURIComponent(outlet)}/` : '/';
     const startParams = new URLSearchParams();
     if (!useIsolatedScope) {
       startParams.set('outlet', outlet);
     }
-    if (view && view !== 'customer') {
-      startParams.set('view', view);
+    if (normalizedView && normalizedView !== 'customer') {
+      startParams.set('view', normalizedView);
     }
     const qs = startParams.toString();
     const startUrl = qs ? `${baseScope}?${qs}` : baseScope;
+    const isAdminTarget = normalizedView === 'reports' || normalizedView === 'statement' || normalizedView === 'menu-manager';
+    const appTitle = isAdminTarget ? `${resolvedName} Admin` : resolvedName;
 
     manifest = {
       id: baseScope === '/' ? startUrl : baseScope,
-      name: resolvedName,
-      short_name: resolvedName,
+      name: appTitle,
+      short_name: appTitle,
       description: `${resolvedName} • Instant Ordering & Portal`,
       start_url: startUrl,
       scope: baseScope,
@@ -154,7 +172,7 @@ export default async function handler(req, res) {
       display_override: ['window-controls-overlay', 'standalone'],
       background_color: '#1C1714',
       theme_color: '#1C1714',
-      icons: MASTER_ICONS
+      icons: outlet === 'mysuru-express' ? MYSURU_EXPRESS_ICONS : MASTER_ICONS
     };
   }
 

@@ -93,7 +93,11 @@ export default async function handler(req, res) {
     manifestHref = `/api/manifest?${params.toString()}`;
     pageTitle = `${resolvedName} • Instant Ordering & Portal`;
     appleTitle = resolvedName;
-    appleIcon = outlet === 'court-diyanvi' ? '/coc-app-icon.png' : '/myfoodcart-app-icon.png';
+    appleIcon = outlet === 'court-diyanvi'
+      ? '/coc-app-icon.png'
+      : outlet === 'mysuru-express'
+        ? '/mysuru-express-app-icon.png'
+        : '/myfoodcart-app-icon.png';
   }
 
   let output = html.replace(

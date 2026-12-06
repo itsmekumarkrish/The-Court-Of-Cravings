@@ -31,9 +31,10 @@ import {
   ChefHat, QrCode, Smartphone, Lock, BarChart3, FileText, UtensilsCrossed,
   Menu, X, RefreshCw, ChevronRight, Building2, ShoppingBag, Columns2,
   Volume2, VolumeX, Bell, Mic, Printer, Bluetooth, ChevronDown, Store,
-  Maximize2, Minimize2
+  Maximize2, Minimize2, ShieldCheck, Download
 } from 'lucide-react';
 import { syncAppAndCloudData } from './utils/appSync';
+import { usePwaInstall } from './hooks/usePwaInstall';
 
 const setDocumentTitle = (title) => {
   if (typeof document !== 'undefined') {
@@ -88,7 +89,8 @@ const isMasterHubHost = () => {
 const isStaffRouteTarget = (viewParam, path) => Boolean(
   viewParam === 'pos' || viewParam === 'counter' || viewParam === 'billing' || path.includes('/pos') ||
   viewParam === 'desk' || viewParam === 'split' || path.includes('/desk') ||
-  viewParam === 'kitchen' || viewParam === 'dashboard' || path.includes('/kitchen') || path.includes('/admin') ||
+  viewParam === 'kitchen' || viewParam === 'dashboard' || path.includes('/kitchen') ||
+  viewParam === 'admin' || viewParam === 'owner' || path.includes('/admin') ||
   viewParam === 'menu-manager' || path.includes('/menu-manager') ||
   viewParam === 'statement' || path.includes('/statement') ||
   viewParam === 'reports' || viewParam === 'analytics' || path.includes('/reports') ||
@@ -174,7 +176,8 @@ const PORTAL_VIEW_META = {
 const resolveViewKeyFromUrl = (viewParam, path, defaultView = 'customer') => {
   if (viewParam === 'desk' || viewParam === 'split' || path.includes('/desk')) return 'desk';
   if (viewParam === 'pos' || viewParam === 'counter' || viewParam === 'billing' || path.includes('/pos')) return 'pos';
-  if (viewParam === 'kitchen' || viewParam === 'dashboard' || path.includes('/kitchen') || path.includes('/admin')) return 'kitchen';
+  if (viewParam === 'kitchen' || viewParam === 'dashboard' || path.includes('/kitchen')) return 'kitchen';
+  if (viewParam === 'admin' || viewParam === 'owner' || path.includes('/admin')) return 'reports';
   if (viewParam === 'menu-manager' || path.includes('/menu-manager')) return 'menu-manager';
   if (viewParam === 'statement' || path.includes('/statement')) return 'statement';
   if (viewParam === 'reports' || viewParam === 'analytics' || path.includes('/reports')) return 'reports';
@@ -204,6 +207,10 @@ export default function App() {
   const [isFullscreen, setIsFullscreen] = useState(() => (
     typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
   ));
+  const { canShowInstall, isInstalled, triggerInstall } = usePwaInstall();
+  const canPromptAndroidOrPwaInstall = canShowInstall || (
+    !isInstalled && typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '')
+  );
 
   const [activeView, setActiveView] = useState(() => {
     if (typeof window === 'undefined') return 'customer';
@@ -338,7 +345,9 @@ export default function App() {
         ? '/myfoodcart-app-icon.png'
         : activeOutlet.id === PRIMARY_OUTLET.id
           ? '/coc-app-icon.png'
-          : (activeOutlet.logo || '/myfoodcart-app-icon.png');
+          : activeOutlet.id === 'mysuru-express'
+            ? '/mysuru-express-app-icon.png'
+            : (activeOutlet.logo || '/myfoodcart-app-icon.png');
     }
     const isScopedHub = isMasterHubHost() || window.location.pathname.startsWith('/u/') || window.location.pathname.startsWith('/master');
     if (isScopedHub && typeof window !== 'undefined') {
@@ -822,6 +831,18 @@ export default function App() {
             <span>Menu</span>
           </button>
         )}
+        {!isCafeAuthenticated && !isMasterAuthenticated && (
+          <button
+            type="button"
+            className="btn-admin-nav"
+            onClick={() => navigateTo('reports')}
+            title="Enter Admin PIN to open Reports, Menu Manager & Profile"
+            id="nav-admin-unlock-btn"
+          >
+            <ShieldCheck size={14} />
+            <span>Admin</span>
+          </button>
+        )}
         {typeof document !== 'undefined' && typeof document.documentElement?.requestFullscreen === 'function' && (
           <button
             type="button"
@@ -989,19 +1010,34 @@ export default function App() {
                 {activeOutlet.branchName ? `${activeOutlet.branchName} • Counter POS & Kitchen` : 'Counter POS & Kitchen Portal'}
               </p>
             </div>
-            <button
-              type="button"
-              className="btn-admin-nav primary"
-              style={{ padding: '0.58rem 1.25rem', fontSize: '0.86rem', justifyContent: 'center', width: 'auto' }}
-              onClick={() => {
-                setPendingView('pos');
-                setShowAuthModal(true);
-              }}
-              id="pos-locked-unlock-btn"
-            >
-              <Lock size={14} />
-              <span>Unlock Counter POS</span>
-            </button>
+            <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button
+                type="button"
+                className="btn-admin-nav primary"
+                style={{ padding: '0.58rem 1.25rem', fontSize: '0.86rem', justifyContent: 'center', width: 'auto' }}
+                onClick={() => {
+                  setPendingView('pos');
+                  setShowAuthModal(true);
+                }}
+                id="pos-locked-unlock-btn"
+              >
+                <Lock size={14} />
+                <span>Unlock Counter POS</span>
+              </button>
+              <button
+                type="button"
+                className="btn-admin-nav"
+                style={{ padding: '0.58rem 1.15rem', fontSize: '0.84rem', justifyContent: 'center', width: 'auto' }}
+                onClick={() => {
+                  setPendingView('reports');
+                  setShowAuthModal(true);
+                }}
+                id="pos-locked-admin-btn"
+              >
+                <ShieldCheck size={14} />
+                <span>Admin Portal</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1194,7 +1230,11 @@ export default function App() {
                 )}
                 <div>
                   <h3>{activeOutlet.name.toUpperCase()}</h3>
-                  <span>{(PORTAL_VIEW_META[activeView] || PORTAL_VIEW_META.kitchen).subtitle}</span>
+                  <span>
+                    {(PORTAL_VIEW_META[activeView] || PORTAL_VIEW_META.kitchen).subtitle}
+                    {' • '}
+                    {isMasterAuthenticated ? 'Master' : isCafeAuthenticated ? 'Admin' : 'Cashier'}
+                  </span>
                 </div>
               </div>
               <button
@@ -1527,6 +1567,52 @@ export default function App() {
                         <div className="mobile-drawer-text">
                           <strong>Menu</strong>
                           <span>Open Customer Food Menu</span>
+                        </div>
+                      </div>
+                      <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
+                    </button>
+                  )}
+
+                  {!isCafeAuthenticated && !isMasterAuthenticated && (
+                    <button
+                      type="button"
+                      className="mobile-drawer-item highlight"
+                      onClick={() => navigateTo('reports')}
+                      id="mobile-drawer-admin-btn"
+                    >
+                      <div className="mobile-drawer-item-left">
+                        <span className="mobile-drawer-icon">
+                          <ShieldCheck size={16} />
+                        </span>
+                        <div className="mobile-drawer-text">
+                          <strong>Admin Portal</strong>
+                          <span>Unlock Reports, Menu &amp; Profile</span>
+                        </div>
+                      </div>
+                      <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
+                    </button>
+                  )}
+
+                  {canPromptAndroidOrPwaInstall && (
+                    <button
+                      type="button"
+                      className="mobile-drawer-item"
+                      onClick={async () => {
+                        setIsMobileMenuOpen(false);
+                        const res = await triggerInstall();
+                        if (res?.message && typeof window !== 'undefined') {
+                          window.alert(res.message);
+                        }
+                      }}
+                      id="mobile-drawer-install-btn"
+                    >
+                      <div className="mobile-drawer-item-left">
+                        <span className="mobile-drawer-icon">
+                          <Download size={16} />
+                        </span>
+                        <div className="mobile-drawer-text">
+                          <strong>Install {activeOutlet.name} App</strong>
+                          <span>Add Android Home Screen icon</span>
                         </div>
                       </div>
                       <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
