@@ -1023,19 +1023,6 @@ export default function CafeOrderTaking({
                       <span>{isPrinting ? 'Printing...' : didPrintReceipt ? 'Reprint' : 'Print Bill'}</span>
                     </button>
 
-                    {!isWinApp && typeof navigator !== 'undefined' && !/Android/i.test(navigator.userAgent) && navigator.serial && !bleReady && (
-                      <button
-                        type="button"
-                        onClick={() => triggerAutomaticPrint(billedOrder, { forceSelectSerial: true })}
-                        disabled={isPrinting}
-                        className="reports-action-btn secondary pos-footer-btn"
-                        title="Pick Seznik-Veer serial port and reprint"
-                        id="pos-change-port-btn"
-                      >
-                        <span>Change Port</span>
-                      </button>
-                    )}
-
                     {isWinApp && !bleReady && (
                       <button
                         type="button"
