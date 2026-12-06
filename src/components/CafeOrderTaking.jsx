@@ -28,7 +28,7 @@ import MenuDishCard from './MenuDishCard';
 import MenuViewToggle from './MenuViewToggle';
 import {
   Search, X, Banknote, Smartphone,
-  Bluetooth, CheckCircle2, AlertCircle, Loader2, Trash2, Printer, Building2, Lock, ChefHat,
+  Bluetooth, CheckCircle2, AlertCircle, Loader2, Trash2, Printer, Building2, Lock,
   Minus, Plus, FileText, Usb, RefreshCw
 } from 'lucide-react';
 
@@ -43,19 +43,10 @@ const POS_GRID_CLASS = {
 };
 
 const getPosAutoPrintStorageKey = (outletId) => `coc_pos_autoprint_v1_${outletId}`;
-const getPosSendKitchenStorageKey = (outletId) => `coc_pos_send_kitchen_v1_${outletId}`;
 
 const readStoredAutoPrint = (outletId) => {
   if (typeof window === 'undefined') return false;
   return localStorage.getItem(getPosAutoPrintStorageKey(outletId)) === 'true';
-};
-
-const readStoredSendKitchen = (outletId, defaultEnabled = false) => {
-  if (typeof window === 'undefined') return defaultEnabled;
-  const raw = localStorage.getItem(getPosSendKitchenStorageKey(outletId));
-  if (raw === 'true') return true;
-  if (raw === 'false') return false;
-  return defaultEnabled;
 };
 
 export default function CafeOrderTaking({
@@ -100,7 +91,6 @@ export default function CafeOrderTaking({
     outletId: currentRestaurantId,
     enabled: readStoredAutoPrint(currentRestaurantId)
   }));
-  const [sendKitchenPref, setSendKitchenPref] = useState(null);
   const [paperPref, setPaperPref] = useState(null);
   const [savedWinPrinterPref, setSavedWinPrinterPref] = useState(null);
   const [showWinPrinterModal, setShowWinPrinterModal] = useState(false);
@@ -167,24 +157,11 @@ export default function CafeOrderTaking({
     setAutoPrintPref({ outletId: restaurant.id, enabled: next });
   };
 
-  const defaultSendToKitchen = Boolean(
+  const sendToKitchenEnabled = Boolean(
     isDeskMode ||
     restaurant.defaultView === 'pos' ||
     canRoleAccessView(restaurant, 'cashier', 'kitchen')
   );
-
-  const sendToKitchenEnabled =
-    sendKitchenPref && sendKitchenPref.outletId === restaurant.id
-      ? sendKitchenPref.enabled
-      : readStoredSendKitchen(restaurant.id, defaultSendToKitchen);
-
-  const handleToggleSendToKitchen = () => {
-    const next = !sendToKitchenEnabled;
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(getPosSendKitchenStorageKey(restaurant.id), next ? 'true' : 'false');
-    }
-    setSendKitchenPref({ outletId: restaurant.id, enabled: next });
-  };
 
   const paperWidth =
     paperPref && paperPref.outletId === restaurant.id
@@ -482,25 +459,6 @@ export default function CafeOrderTaking({
         </div>
 
         <div className="reports-toolbar-actions">
-          {(isDeskMode || defaultSendToKitchen) && (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={sendToKitchenEnabled}
-              onClick={handleToggleSendToKitchen}
-              className={`reports-action-btn ${sendToKitchenEnabled ? 'rawbt' : 'secondary'}`}
-              title={
-                sendToKitchenEnabled
-                  ? 'Counter orders automatically appear in the Live Kitchen Feed'
-                  : 'Counter orders are marked completed directly without queueing in Kitchen View'
-              }
-              id="pos-send-kitchen-toggle-btn"
-            >
-              <ChefHat size={13} />
-              <span>{sendToKitchenEnabled ? 'Kitchen Queue: ON' : 'Kitchen Queue: OFF'}</span>
-            </button>
-          )}
-
           <button
             type="button"
             role="switch"
