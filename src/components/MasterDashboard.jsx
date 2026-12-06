@@ -1899,7 +1899,7 @@ export default function MasterDashboard({
                 <div className="mobile-drawer-list">
                   <button
                     type="button"
-                    className="mobile-drawer-item highlight"
+                    className="mobile-drawer-item"
                     onClick={() => {
                       setIsMobileMasterMenuOpen(false);
                       openCreateOutletModal();

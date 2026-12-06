@@ -1576,7 +1576,7 @@ export default function App() {
                   {!isCafeAuthenticated && !isMasterAuthenticated && (
                     <button
                       type="button"
-                      className="mobile-drawer-item highlight"
+                      className="mobile-drawer-item"
                       onClick={() => navigateTo('reports')}
                       id="mobile-drawer-admin-btn"
                     >
@@ -1646,7 +1646,7 @@ export default function App() {
                   {isMasterAuthenticated && (
                     <button
                       type="button"
-                      className="mobile-drawer-item highlight"
+                      className="mobile-drawer-item"
                       onClick={() => navigateTo('master')}
                       id="mobile-drawer-master-btn"
                     >
