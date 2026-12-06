@@ -5631,16 +5631,16 @@ select {
   }
 
   .pos-toolbar-card .reports-action-btn {
-    flex: 1 1 auto;
+    flex: 1 1 0;
     justify-content: center;
-    padding: 0.36rem 0.55rem;
-    font-size: 0.69rem;
-    gap: 0.28rem;
+    padding: 0.42rem 0.7rem;
+    font-size: 0.72rem;
+    gap: 0.34rem;
     white-space: nowrap;
   }
 
   .pos-menu-controls {
-    padding: 0.75rem 0.85rem 0.65rem;
+    padding: 0.75rem 0.85rem 0.75rem;
   }
 
   .pos-menu-controls .menu-search-row {
@@ -5674,11 +5674,10 @@ select {
   }
 
   .pos-menu-controls .category-carousel {
-    flex-direction: row;
-    flex-wrap: wrap;
-    justify-content: flex-start;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.34rem;
     overflow-x: visible;
-    gap: 0.32rem;
     padding-bottom: 0;
   }
 
@@ -5687,9 +5686,26 @@ select {
   }
 
   .pos-menu-controls .cat-pill {
-    padding: 0.28rem 0.56rem;
-    font-size: 0.66rem;
-    gap: 0.28rem;
+    width: 100%;
+    min-width: 0;
+    height: 31px;
+    justify-content: center;
+    padding: 0 0.3rem;
+    font-size: 0.61rem;
+    letter-spacing: 0;
+    gap: 0.24rem;
+  }
+
+  .pos-menu-controls .cat-pill svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .pos-menu-controls .cat-pill span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .pos-dishes-grid {

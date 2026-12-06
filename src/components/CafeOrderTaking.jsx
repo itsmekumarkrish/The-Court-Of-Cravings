@@ -16,7 +16,6 @@ import {
   getTransparentPrintLogoDataUrl,
   isWindowsDesktopApp,
   getPrinterPaperWidth,
-  setPrinterPaperWidth,
   getSavedWindowsPrinter,
   setSavedWindowsPrinter,
   listWindowsThermalPrinters
@@ -29,7 +28,7 @@ import MenuViewToggle from './MenuViewToggle';
 import {
   Search, X, Banknote, Smartphone,
   Bluetooth, CheckCircle2, AlertCircle, Loader2, Trash2, Printer, Building2, Lock,
-  Minus, Plus, FileText, Usb, RefreshCw
+  Minus, Plus, Usb, RefreshCw
 } from 'lucide-react';
 
 const HD_AUTH_STORAGE_KEY = 'coc_hd_authenticated_v1';
@@ -95,7 +94,6 @@ export default function CafeOrderTaking({
     outletId: currentRestaurantId,
     enabled: readStoredAutoPrint(currentRestaurantId)
   }));
-  const [paperPref, setPaperPref] = useState(null);
   const [savedWinPrinterPref, setSavedWinPrinterPref] = useState(null);
   const [showWinPrinterModal, setShowWinPrinterModal] = useState(false);
   const [winPrinters, setWinPrinters] = useState([]);
@@ -175,16 +173,7 @@ export default function CafeOrderTaking({
     canRoleAccessView(restaurant, 'cashier', 'kitchen')
   );
 
-  const paperWidth =
-    paperPref && paperPref.outletId === restaurant.id
-      ? paperPref.width
-      : getPrinterPaperWidth(restaurant.id);
-
-  const handleTogglePaperWidth = () => {
-    const next = paperWidth === '80mm' ? '58mm' : '80mm';
-    const saved = setPrinterPaperWidth(restaurant.id, next);
-    setPaperPref({ outletId: restaurant.id, width: saved });
-  };
+  const paperWidth = getPrinterPaperWidth(restaurant.id);
 
   const savedWinPrinter =
     savedWinPrinterPref && savedWinPrinterPref.outletId === restaurant.id
@@ -486,21 +475,6 @@ export default function CafeOrderTaking({
           >
             <Printer size={13} />
             <span>{autoPrintEnabled ? 'Auto-Print: ON' : 'Auto-Print: OFF'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleTogglePaperWidth}
-            className={`reports-action-btn ${paperWidth === '80mm' ? 'rawbt' : 'secondary'}`}
-            title={
-              paperWidth === '80mm'
-                ? '80mm (3-inch) Auto-Cut thermal receipt layout (Helett H80I). Click to switch to 58mm.'
-                : '58mm (2-inch) thermal receipt layout (Seznik Veer). Click to switch to 80mm.'
-            }
-            id="pos-paper-width-btn"
-          >
-            <FileText size={13} />
-            <span>{paperWidth === '80mm' ? 'Paper: 80mm' : 'Paper: 58mm'}</span>
           </button>
 
           {isWinApp && (
