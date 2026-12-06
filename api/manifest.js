@@ -98,8 +98,9 @@ export default async function handler(req, res) {
       start_url: masterBasePath,
       scope: masterBasePath,
       display: 'standalone',
+      display_override: ['window-controls-overlay', 'standalone'],
       background_color: '#1C1714',
-      theme_color: '#231E1B',
+      theme_color: '#1C1714',
       icons: MASTER_ICONS
     };
   } else if (outlet === 'court-diyanvi' || !outlet) {
@@ -124,8 +125,9 @@ export default async function handler(req, res) {
       start_url: startUrl,
       scope: baseScope,
       display: 'standalone',
-      background_color: '#231E1B',
-      theme_color: '#231E1B',
+      display_override: ['window-controls-overlay', 'standalone'],
+      background_color: '#1C1714',
+      theme_color: '#1C1714',
       icons: COC_ICONS
     };
   } else {
@@ -149,8 +151,9 @@ export default async function handler(req, res) {
       start_url: startUrl,
       scope: baseScope,
       display: 'standalone',
-      background_color: '#231E1B',
-      theme_color: '#231E1B',
+      display_override: ['window-controls-overlay', 'standalone'],
+      background_color: '#1C1714',
+      theme_color: '#1C1714',
       icons: MASTER_ICONS
     };
   }

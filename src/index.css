@@ -7332,3 +7332,22 @@ select {
     grid-template-columns: 1fr;
   }
 }
+
+/* Desktop Chrome/Edge Window Controls Overlay: merge browser title bar into dark app header */
+@media all and (display-mode: window-controls-overlay) {
+  .cafe-management-bar {
+    -webkit-app-region: drag;
+    app-region: drag;
+    min-height: max(56px, env(titlebar-area-height, 0px));
+    padding-left: max(1.75rem, calc(env(titlebar-area-x, 0px) + 0.75rem));
+    padding-right: max(1.75rem, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 1rem));
+  }
+
+  .cafe-management-bar button,
+  .cafe-management-bar a,
+  .cafe-management-bar input,
+  .cafe-management-bar select {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+}
