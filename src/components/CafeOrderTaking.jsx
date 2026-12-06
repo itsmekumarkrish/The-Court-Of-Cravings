@@ -36,6 +36,11 @@ const HD_AUTH_STORAGE_KEY = 'coc_hd_authenticated_v1';
 const POS_VIEW_MODE_KEY = 'coc_pos_menu_view_v1';
 const HD_PIN = '3752';
 const PARCEL_UNIT_CHARGE = 5;
+const POS_GRID_CLASS = {
+  grid: 'grid-mode',
+  'grid-6': 'grid-6-mode',
+  'grid-8': 'grid-8-mode'
+};
 
 const getPosAutoPrintStorageKey = (outletId) => `coc_pos_autoprint_v1_${outletId}`;
 const getPosSendKitchenStorageKey = (outletId) => `coc_pos_send_kitchen_v1_${outletId}`;
@@ -70,7 +75,7 @@ export default function CafeOrderTaking({
   const [viewMode, setViewMode] = useState(() => {
     if (typeof window === 'undefined') return 'list';
     const stored = localStorage.getItem(POS_VIEW_MODE_KEY);
-    return stored === 'grid' || stored === 'grid-8' ? stored : 'list';
+    return Object.hasOwn(POS_GRID_CLASS, stored) ? stored : 'list';
   });
   const handleSetViewMode = (mode) => {
     setViewMode(mode);
@@ -699,7 +704,7 @@ export default function CafeOrderTaking({
                     <span>{catName}</span>
                   </div>
 
-                  <div className={`pos-dishes-grid ${viewMode === 'grid-8' ? 'grid-8-mode' : viewMode === 'grid' ? 'grid-mode' : ''}`}>
+                  <div className={`pos-dishes-grid ${POS_GRID_CLASS[viewMode] || ''}`}>
                     {dishes.map(dish => (
                       <MenuDishCard
                         key={dish.id}

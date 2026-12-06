@@ -1,47 +1,43 @@
 import React from 'react';
-import { LayoutGrid, List, Grid3x3 } from 'lucide-react';
+import { LayoutGrid, List, Grid2x2, Grid3x3 } from 'lucide-react';
+
+const BASE_MODES = [
+  { value: 'list', idSuffix: 'list', label: 'List', title: 'List View', Icon: List },
+  { value: 'grid', idSuffix: 'grid', label: 'Grid', title: 'Grid View', Icon: LayoutGrid }
+];
+
+const POS_MODES = [
+  { value: 'list', idSuffix: 'list', label: 'List', title: 'List View', Icon: List },
+  { value: 'grid', idSuffix: 'grid', label: '3 Grid', title: '3 Cards Grid View', Icon: LayoutGrid },
+  { value: 'grid-6', idSuffix: 'grid6', label: '6 Grid', title: '6 Cards Grid View', Icon: Grid2x2 },
+  { value: 'grid-8', idSuffix: 'grid8', label: '8 Grid', title: '8 Cards Compact Grid View', Icon: Grid3x3 }
+];
 
 /**
- * Compact [ List | Grid ] or POS [ List | 3 Grid | 8 Grid ] segmented switch beside search bar.
+ * Compact [ List | Grid ] or POS [ List | 3 Grid | 6 Grid | 8 Grid ] segmented switch beside search bar.
  */
 export default function MenuViewToggle({ viewMode, onChange, idPrefix = 'menu', showGrid8 = false }) {
+  const modes = showGrid8 ? POS_MODES : BASE_MODES;
+
   return (
     <div className="view-mode-toggle" role="group" aria-label="Menu view mode">
-      <button
-        type="button"
-        onClick={() => onChange('list')}
-        className={`view-mode-btn ${viewMode === 'list' ? 'active' : ''}`}
-        title="List View"
-        aria-pressed={viewMode === 'list'}
-        id={`${idPrefix}-view-list-btn`}
-      >
-        <List size={14} />
-        <span className="view-mode-label">List</span>
-      </button>
-      <button
-        type="button"
-        onClick={() => onChange('grid')}
-        className={`view-mode-btn ${viewMode === 'grid' ? 'active' : ''}`}
-        title={showGrid8 ? '3 Cards Grid View' : 'Grid View'}
-        aria-pressed={viewMode === 'grid'}
-        id={`${idPrefix}-view-grid-btn`}
-      >
-        <LayoutGrid size={14} />
-        <span className="view-mode-label">{showGrid8 ? '3 Grid' : 'Grid'}</span>
-      </button>
-      {showGrid8 && (
-        <button
-          type="button"
-          onClick={() => onChange('grid-8')}
-          className={`view-mode-btn ${viewMode === 'grid-8' ? 'active' : ''}`}
-          title="8 Cards Compact Grid View"
-          aria-pressed={viewMode === 'grid-8'}
-          id={`${idPrefix}-view-grid8-btn`}
-        >
-          <Grid3x3 size={14} />
-          <span className="view-mode-label">8 Grid</span>
-        </button>
-      )}
+      {modes.map(({ value, idSuffix, label, title, Icon }) => {
+        const isActive = viewMode === value;
+        return (
+          <button
+            key={value}
+            type="button"
+            onClick={() => onChange(value)}
+            className={`view-mode-btn ${isActive ? 'active' : ''}`}
+            title={title}
+            aria-pressed={isActive}
+            id={`${idPrefix}-view-${idSuffix}-btn`}
+          >
+            <Icon size={14} />
+            <span className="view-mode-label">{label}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

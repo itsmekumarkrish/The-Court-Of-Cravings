@@ -16,7 +16,7 @@ export default function MenuDishCard({
   addButtonId,
   lazyImage = false
 }) {
-  const isGrid = viewMode === 'grid' || viewMode === 'grid-8';
+  const isGrid = viewMode === 'grid' || viewMode === 'grid-6' || viewMode === 'grid-8';
 
   const handleImgError = (e) => {
     e.target.onerror = null;
