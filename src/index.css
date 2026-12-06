@@ -2655,16 +2655,7 @@ select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.32rem;
-  background: var(--color-espresso);
-  color: var(--color-gold);
-  border-color: var(--color-espresso);
-  padding: 0.34rem 0.75rem;
-}
-
-.reports-statement-pill:hover {
-  background: #332B26;
-  color: #F3DEC0;
+  gap: 0.3rem;
 }
 
 .reports-pill-group {
@@ -5586,89 +5577,8 @@ select {
   }
 
   .reports-filters-bar {
-    padding: 0.78rem 0.9rem;
+    padding: 0.75rem 0.9rem;
     gap: 0.6rem;
-  }
-
-  .reports-page-wrapper {
-    padding: 0.75rem 0.75rem 3.5rem;
-    gap: 0.85rem;
-  }
-
-  .reports-toolbar-card {
-    padding: 0.85rem 0.95rem;
-    gap: 0.65rem;
-  }
-
-  .reports-toolbar-actions {
-    width: 100%;
-    gap: 0.45rem;
-  }
-
-  .reports-toolbar-actions .reports-action-btn {
-    flex: 1 1 0;
-    justify-content: center;
-    padding: 0.44rem 0.7rem;
-    font-size: 0.74rem;
-    white-space: nowrap;
-  }
-
-  .reports-kpi-grid {
-    gap: 0.6rem;
-  }
-
-  .kpi-card {
-    padding: 0.8rem 0.88rem;
-    gap: 0.25rem;
-  }
-
-  .kpi-value {
-    font-size: 1.32rem;
-  }
-
-  .kpi-sub {
-    font-size: 0.68rem;
-    line-height: 1.25;
-  }
-
-  .payment-analytics-card {
-    padding: 0.9rem 0.95rem;
-    gap: 0.85rem;
-  }
-
-  .payment-mode-boxes {
-    gap: 0.55rem;
-  }
-
-  .payment-mode-box {
-    padding: 0.72rem 0.78rem;
-  }
-
-  .payment-mode-tag {
-    font-size: 0.61rem;
-    gap: 0.24rem;
-    letter-spacing: 0.02em;
-  }
-
-  .payment-mode-val {
-    font-size: 1.24rem;
-  }
-
-  .payment-donut-panel {
-    width: 100%;
-    border-top: 1px dashed #ECE7DF;
-    padding-top: 0.85rem;
-  }
-
-  .payment-donut-wrap {
-    width: 114px;
-    height: 114px;
-  }
-
-  .report-box,
-  .report-chart-box {
-    padding: 0.9rem 0.95rem;
-    gap: 0.8rem;
   }
 
   .cafe-admin-brand h2 {
