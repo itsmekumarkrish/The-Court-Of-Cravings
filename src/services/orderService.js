@@ -208,7 +208,9 @@ export function placeOrder({
   status = null,
   dismissedFromKitchen = false,
   orderSource = 'qr',
-  skipKitchenAutoPrint = false
+  skipKitchenAutoPrint = false,
+  parcelCount = 0,
+  parcelCharge = 0
 }) {
   const currentOrders = getAllOrders(restaurantId);
   const activeIds = new Set(currentOrders.map(o => o.id));
@@ -233,6 +235,7 @@ export function placeOrder({
     status: resolvedStatus,
     ...(dismissedFromKitchen ? { dismissedFromKitchen: true } : {}),
     ...(skipKitchenAutoPrint ? { skipKitchenAutoPrint: true } : {}),
+    ...(parcelCount > 0 ? { parcelCount, parcelCharge } : {}),
     ...(paymentMethod === 'cash' || paymentMethod === 'upi' ? { paymentMethod } : {}),
     createdAt: new Date().toISOString(),
     notes: notes.trim(),

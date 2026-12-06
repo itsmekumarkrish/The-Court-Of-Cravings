@@ -138,6 +138,28 @@ export default function SalesReport({
     });
   }, [filteredOrders, searchQuery, paymentFilter]);
 
+  // Totals for currently displayed ledger rows (shared by desktop tfoot and mobile summary)
+  const ledgerTotals = useMemo(() => {
+    let completedCount = 0;
+    let cashRevenue = 0;
+    let upiRevenue = 0;
+    let totalItems = 0;
+    let totalRevenue = 0;
+
+    for (const o of displayOrders) {
+      const amt = Number(o.totalAmount) || 0;
+      totalRevenue += amt;
+      if (o.status === 'completed') completedCount += 1;
+      if (o.paymentMethod === 'cash') cashRevenue += amt;
+      else if (o.paymentMethod === 'upi') upiRevenue += amt;
+      for (const item of o.items || []) {
+        totalItems += item.quantity || 1;
+      }
+    }
+
+    return { completedCount, cashRevenue, upiRevenue, totalItems, totalRevenue };
+  }, [displayOrders]);
+
   // Summary Metrics (including Cash vs UPI breakdown)
   const metrics = useMemo(() => {
     const totalOrders = filteredOrders.length;
@@ -524,9 +546,24 @@ export default function SalesReport({
 
       {/* Date Range Selection Filter */}
       <div className="reports-filters-bar no-print">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: 'var(--color-espresso)', fontSize: '0.82rem', fontWeight: '800' }}>
-          <Calendar size={15} color="var(--color-gold)" />
-          <span>Report Period:</span>
+        <div className="reports-filter-head">
+          <div className="reports-filter-title">
+            <Calendar size={15} color="var(--color-gold)" />
+            <span>Report Period:</span>
+          </div>
+
+          {onOpenStatement && (
+            <button
+              type="button"
+              onClick={onOpenStatement}
+              className="reports-period-pill reports-statement-pill"
+              id="filter-pill-statement"
+              title="Open Dedicated Daily Statement Page"
+            >
+              <FileText size={12} />
+              <span>Statement</span>
+            </button>
+          )}
         </div>
 
         <div className="reports-pill-group">
@@ -547,19 +584,6 @@ export default function SalesReport({
               {pill.label}
             </button>
           ))}
-          {onOpenStatement && (
-            <button
-              type="button"
-              onClick={onOpenStatement}
-              className="reports-period-pill"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
-              id="filter-pill-statement"
-              title="Open Dedicated Daily Statement Page"
-            >
-              <FileText size={12} />
-              <span>Statement</span>
-            </button>
-          )}
         </div>
 
         {dateRange === 'custom' && (
@@ -1105,8 +1129,8 @@ export default function SalesReport({
                           <strong className="table-token-badge">#{order.id}</strong>
                         </td>
                         <td>
-                          <div style={{ fontSize: '0.8rem', fontWeight: '600' }}>{date}</div>
-                          <div style={{ fontSize: '0.72rem', color: '#78716C' }}>{time}</div>
+                          <div style={{ fontSize: '0.8rem', fontWeight: '600', whiteSpace: 'nowrap' }}>{date}</div>
+                          <div style={{ fontSize: '0.72rem', color: '#78716C', whiteSpace: 'nowrap' }}>{time}</div>
                         </td>
                         <td>
                           <span className={`ticket-status-tag ${order.status}`}>
@@ -1167,10 +1191,10 @@ export default function SalesReport({
                 {/* 2. Revenue & Metrics Summary Row (tfoot) */}
                 <tfoot>
                   <tr className="ledger-summary-row">
-                    <td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
                       <strong style={{ fontSize: '0.82rem', letterSpacing: '0.04em' }}>TOTALS ({displayOrders.length})</strong>
                     </td>
-                    <td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
                       <div style={{ fontSize: '0.74rem', color: '#57534E', fontWeight: '600' }}>
                         {dateRange === 'custom' 
                           ? (customFrom && customTo ? `${customFrom} to ${customTo}` : 'Custom Filter') 
@@ -1179,24 +1203,27 @@ export default function SalesReport({
                     </td>
                     <td>
                       <span className="summary-units-tag">
-                        {displayOrders.filter(o => o.status === 'completed').length} / {displayOrders.length} Done
+                        {ledgerTotals.completedCount} / {displayOrders.length} Done
                       </span>
                     </td>
                     <td>
-                      <span className="summary-units-tag">
-                        Cash ₹{displayOrders.filter(o => o.paymentMethod === 'cash').reduce((s, o) => s + (Number(o.totalAmount) || 0), 0)} • UPI ₹{displayOrders.filter(o => o.paymentMethod === 'upi').reduce((s, o) => s + (Number(o.totalAmount) || 0), 0)}
-                      </span>
+                      <div className="ledger-summary-pay-split">
+                        <span className="ledger-pay-badge cash">
+                          Cash ₹{ledgerTotals.cashRevenue.toLocaleString('en-IN')}
+                        </span>
+                        <span className="ledger-pay-badge upi">
+                          UPI ₹{ledgerTotals.upiRevenue.toLocaleString('en-IN')}
+                        </span>
+                      </div>
                     </td>
                     <td>
                       <span className="summary-units-tag">
-                        <strong>
-                          {displayOrders.reduce((sum, o) => sum + (o.items || []).reduce((isum, i) => isum + (i.quantity || 1), 0), 0)}
-                        </strong> items total
+                        <strong>{ledgerTotals.totalItems}</strong> items total
                       </span>
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                       <strong className="summary-rev-tag">
-                        ₹{displayOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0).toLocaleString('en-IN')}
+                        ₹{ledgerTotals.totalRevenue.toLocaleString('en-IN')}
                       </strong>
                     </td>
                     <td className="no-print" style={{ textAlign: 'center', color: '#A8A29E' }}>
@@ -1270,12 +1297,11 @@ export default function SalesReport({
                     TOTALS ({displayOrders.length} orders)
                   </strong>
                   <div style={{ fontSize: '0.7rem', color: '#57534E', fontWeight: '600', marginTop: '0.15rem' }}>
-                    {displayOrders.filter(o => o.status === 'completed').length} Done •{' '}
-                    {displayOrders.reduce((sum, o) => sum + (o.items || []).reduce((isum, i) => isum + (i.quantity || 1), 0), 0)} items
+                    {ledgerTotals.completedCount} Done • {ledgerTotals.totalItems} items
                   </div>
                 </div>
                 <strong className="summary-rev-tag">
-                  ₹{displayOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0).toLocaleString('en-IN')}
+                  ₹{ledgerTotals.totalRevenue.toLocaleString('en-IN')}
                 </strong>
               </div>
             </div>
@@ -1295,6 +1321,18 @@ export default function SalesReport({
 
       {/* Unit Attribution Footer */}
       <footer className="reports-footer-bar reports-unit-footer no-print">
+        <div className="reports-footer-brand">
+          {(restaurant.logo || restaurant.logoWhite) && (
+            <img
+              src={restaurant.logo || restaurant.logoWhite}
+              alt={restaurant.name}
+              className="reports-footer-cafe-logo"
+            />
+          )}
+          <strong>{restaurant.name.toUpperCase()}</strong>
+          <span className="reports-footer-sep" aria-hidden="true">•</span>
+          <span>Sales &amp; Orders Audit</span>
+        </div>
         <div className="reports-unit-badge">
           <img
             src="/myfoodcart-circle.jpg"

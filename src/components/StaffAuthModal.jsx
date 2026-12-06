@@ -1,40 +1,49 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Lock, Unlock, X, Delete, AlertCircle, Sparkles, Check } from 'lucide-react';
 
 const DEFAULT_PIN = '37004677';
 
-export default function StaffAuthModal({
-  isOpen,
+function StaffAuthModalContent({
   onSuccess,
   onCancel,
   expectedPin = DEFAULT_PIN,
+  acceptedPins = null,
   title = 'Kitchen & Staff Access',
   subtitle = 'The Court Of Cravings • Staff Portal',
-  cancelLabel = 'Return to Customer Menu'
+  cancelLabel = 'Return to Customer Menu',
+  submitLabel = ''
 }) {
-  const pinLength = expectedPin.length;
+  const validPins = Array.isArray(acceptedPins) && acceptedPins.length > 0
+    ? acceptedPins.filter(p => p && p.pin)
+    : [{ pin: String(expectedPin || DEFAULT_PIN), role: 'admin' }];
+  const pinLengths = validPins.map(p => String(p.pin).length);
+  const pinLength = Math.max(1, ...pinLengths);
+  const minPinLength = Math.min(...pinLengths);
   const [pin, setPin] = useState('');
   const [hasError, setHasError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [shake, setShake] = useState(false);
   const [isUnlocked, setIsUnlocked] = useState(false);
 
-  const isReady = pin === expectedPin;
+  const matchedEntry = validPins.find(p => String(p.pin) === pin) || null;
+  const isReady = Boolean(matchedEntry);
 
-  const handleUnlockAttempt = useCallback(() => {
-    if (pin === expectedPin) {
+  const handleUnlockAttempt = () => {
+    if (matchedEntry) {
+      const resolvedRole = matchedEntry.role;
       setIsUnlocked(true);
       setHasError(false);
       setTimeout(() => {
-        onSuccess();
+        onSuccess(resolvedRole);
       }, 300);
     } else if (pin.length === 0) {
-      setErrorMessage(`Please enter the ${pinLength}-digit passcode first`);
+      const digitsDesc = minPinLength === pinLength ? `${pinLength}-digit` : `${minPinLength}-${pinLength} digit`;
+      setErrorMessage(`Please enter the ${digitsDesc} passcode first`);
       setHasError(true);
       setShake(true);
       setTimeout(() => setShake(false), 500);
-    } else if (pin.length < pinLength) {
-      setErrorMessage(`Passcode must be ${pinLength} digits`);
+    } else if (pin.length < minPinLength) {
+      setErrorMessage(`Passcode must be at least ${minPinLength} digits`);
       setHasError(true);
       setShake(true);
       setTimeout(() => setShake(false), 500);
@@ -45,63 +54,66 @@ export default function StaffAuthModal({
       setTimeout(() => setShake(false), 500);
       setPin('');
     }
-  }, [pin, expectedPin, pinLength, onSuccess]);
+  };
 
-  const handleDigit = useCallback((digit) => {
+  const handleDigit = (digit) => {
     setPin(prev => {
       if (prev.length < pinLength) {
-        const nextPin = prev + digit;
-        setHasError(false);
-        return nextPin;
+        return prev + digit;
       }
       return prev;
     });
-  }, [pinLength]);
+    setHasError(false);
+  };
 
-  const handleDelete = useCallback(() => {
+  const handleDelete = () => {
     setPin(prev => prev.slice(0, -1));
     setHasError(false);
-  }, []);
+  };
 
-  const handleClear = useCallback(() => {
+  const handleClear = () => {
     setPin('');
     setHasError(false);
-  }, []);
+  };
+
+  const keyActionsRef = useRef(null);
+
+  useEffect(() => {
+    keyActionsRef.current = {
+      handleDigit,
+      handleDelete,
+      handleClear,
+      handleUnlockAttempt,
+      onCancel
+    };
+  });
 
   // Physical laptop / desktop keyboard event listener
   useEffect(() => {
-    if (!isOpen) {
-      setPin('');
-      setHasError(false);
-      setIsUnlocked(false);
-      return;
-    }
-
     const handleKeyDown = (e) => {
-      // Numbers 0-9
+      const actions = keyActionsRef.current;
+      if (!actions) return;
       if (/^[0-9]$/.test(e.key)) {
         e.preventDefault();
-        handleDigit(e.key);
+        actions.handleDigit(e.key);
       } else if (e.key === 'Backspace') {
         e.preventDefault();
-        handleDelete();
+        actions.handleDelete();
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        onCancel();
+        actions.onCancel();
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        handleUnlockAttempt();
+        actions.handleUnlockAttempt();
       } else if (e.key.toLowerCase() === 'c') {
         e.preventDefault();
-        handleClear();
+        actions.handleClear();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, handleDigit, handleDelete, handleClear, handleUnlockAttempt, onCancel]);
-
-  if (!isOpen) return null;
+  }, []);
 
   return (
     <div className="pin-modal-backdrop" onClick={onCancel}>
@@ -212,12 +224,12 @@ export default function StaffAuthModal({
           ) : isReady ? (
             <>
               <Unlock size={18} />
-              <span>Click to Open Kitchen (Enter ↵)</span>
+              <span>{submitLabel || 'Click to Unlock (Enter ↵)'}</span>
             </>
           ) : (
             <>
               <Lock size={16} />
-              <span>Unlock Dashboard (Enter ↵)</span>
+              <span>Unlock Portal (Enter ↵)</span>
             </>
           )}
         </button>
@@ -229,4 +241,10 @@ export default function StaffAuthModal({
       </div>
     </div>
   );
+}
+
+export default function StaffAuthModal({ isOpen, ...props }) {
+  if (!isOpen) return null;
+  const resetKey = `${props.title || ''}-${props.expectedPin || ''}-${Array.isArray(props.acceptedPins) ? props.acceptedPins.map(p => p.pin).join(',') : ''}`;
+  return <StaffAuthModalContent key={resetKey} {...props} />;
 }

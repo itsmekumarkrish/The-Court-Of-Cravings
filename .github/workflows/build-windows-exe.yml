@@ -1,0 +1,40 @@
+name: Build Mysuru Express Windows EXEs
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'windows-app/**'
+      - '.github/workflows/build-windows-exe.yml'
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Windows app dependencies
+        working-directory: windows-app
+        run: npm install
+
+      - name: Build Mysuru Express Cashier EXE
+        working-directory: windows-app
+        run: npm run build:cashier
+
+      - name: Build Mysuru Express Owner EXE
+        working-directory: windows-app
+        run: npm run build:owner
+
+      - name: Upload Cashier & Owner Windows EXEs
+        uses: actions/upload-artifact@v4
+        with:
+          name: mysuru-express-windows-exes
+          path: |
+            windows-app/dist/cashier/*.exe
+            windows-app/dist/owner/*.exe

@@ -752,7 +752,7 @@ select {
 }
 
 .dish-item-media {
-  width: 90px;
+  width: 104px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -760,8 +760,8 @@ select {
 }
 
 .dish-thumb {
-  width: 90px;
-  height: 80px;
+  width: 104px;
+  height: 84px;
   border-radius: var(--radius-sm);
   object-fit: cover;
   background: #ECE6E2;
@@ -827,36 +827,46 @@ select {
 
 .qty-stepper-box.grid-stepper {
   margin-top: 0;
-  width: 74px;
-  flex-shrink: 0;
+  flex: 1 1 104px;
+  min-width: 96px;
+  max-width: 138px;
 }
 
 .qty-stepper-box.grid-stepper .btn-add-item,
 .qty-stepper-box.grid-stepper .stepper-row {
-  height: 30px;
-  font-size: 0.74rem;
+  height: 36px;
+  font-size: 0.82rem;
 }
 
 /* Quantity Controls */
 .qty-stepper-box {
-  margin-top: -16px;
+  margin-top: -18px;
   z-index: 2;
-  width: 80px;
+  width: 100px;
 }
 
 .btn-add-item {
   width: 100%;
-  height: 32px;
+  height: 36px;
   background: #FFFFFF;
   border: 1.5px solid var(--veg-green);
   color: var(--veg-green);
   border-radius: var(--radius-full);
-  font-size: 0.78rem;
+  font-size: 0.84rem;
   font-weight: 800;
-  display: flex;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0.22rem;
+  cursor: pointer;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.btn-add-item:hover {
+  background: #F0FDF4;
 }
 
 .btn-add-item:active {
@@ -865,32 +875,59 @@ select {
 
 .stepper-row {
   width: 100%;
-  height: 32px;
+  height: 36px;
   background: var(--color-espresso);
   border-radius: var(--radius-full);
   color: #FFFFFF;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 0.35rem;
+  padding: 0 0.4rem;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+.stepper-row.pos-cart-stepper {
+  width: 106px;
+  height: 34px;
+  padding: 0 0.35rem;
+}
+
+.desk-pos-pane .stepper-row.pos-cart-stepper {
+  width: 94px;
+  height: 32px;
 }
 
 .stepper-row button {
   color: var(--color-gold);
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   font-weight: 800;
-  width: 22px;
-  height: 22px;
-  display: flex;
+  line-height: 1;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.stepper-row button:hover {
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .stepper-val {
-  font-size: 0.85rem;
+  min-width: 22px;
+  text-align: center;
+  font-size: 0.86rem;
   font-weight: 800;
+  line-height: 1;
   color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ==========================================================================
@@ -1573,6 +1610,28 @@ select {
 .ticket-status-tag.completed {
   background: #F3F4F6;
   color: #4B5563;
+}
+
+.ticket-paid-readonly {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 0.16rem 0.5rem;
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+}
+
+.ticket-paid-readonly.cash {
+  background: #DCFCE7;
+  color: #15803D;
+  border: 1px solid #BBF7D0;
+}
+
+.ticket-paid-readonly.upi {
+  background: #DBEAFE;
+  color: #1D4ED8;
+  border: 1px solid #BFDBFE;
 }
 
 .ticket-action-btn {
@@ -2557,10 +2616,56 @@ select {
   flex-wrap: wrap;
 }
 
+.reports-filter-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.reports-filter-title {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--color-espresso);
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.reports-statement-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+}
+
 .reports-pill-group {
   display: flex;
   gap: 0.45rem;
   flex-wrap: wrap;
+}
+
+@media (min-width: 681px) {
+  .reports-filter-head {
+    display: contents;
+  }
+
+  .reports-filter-title {
+    order: 1;
+  }
+
+  .reports-pill-group {
+    order: 2;
+  }
+
+  .reports-statement-pill {
+    order: 3;
+  }
+
+  .reports-custom-dates-wrap {
+    order: 4;
+  }
 }
 
 .reports-period-pill {
@@ -3313,22 +3418,72 @@ select {
 }
 
 .reports-footer-bar.reports-unit-footer {
-  justify-content: center;
-  padding: 0.75rem 0 0.35rem;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 0.25rem;
+  padding: 0.85rem 1.25rem;
+  background: #FFFFFF;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-subtle);
+}
+
+.reports-footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  font-size: 0.75rem;
+  color: #78716C;
+  font-weight: 600;
+}
+
+.reports-footer-cafe-logo {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid #E5DDD0;
+  background: var(--color-espresso);
+  flex-shrink: 0;
+}
+
+.reports-footer-sep {
+  color: var(--color-gold);
+  font-weight: 800;
+}
+
+.reports-footer-brand strong {
+  color: var(--color-espresso);
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+@media (max-width: 640px) {
+  .reports-footer-bar.reports-unit-footer {
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    gap: 0.6rem;
+    padding: 0.85rem 1rem;
+  }
+
+  .reports-footer-brand {
+    justify-content: center;
+  }
 }
 
 .reports-unit-badge {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  background: #FFFFFF;
+  background: #FBF9F6;
   border: 1px solid #E5DDD0;
-  padding: 0.4rem 0.9rem;
+  padding: 0.36rem 0.85rem;
   border-radius: 999px;
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   font-weight: 600;
   color: #78716C;
-  box-shadow: 0 1px 4px rgba(35, 30, 27, 0.04);
 }
 
 .reports-unit-badge strong {
@@ -3400,13 +3555,26 @@ select {
 }
 
 /* 2. Ledger Summary Row (tfoot) */
+.ledger-desktop-table {
+  border: 1px solid #ECE7DF;
+  border-radius: 10px;
+}
+
 .reports-data-table tfoot .ledger-summary-row td {
-  background: #F4EFE6;
-  border-top: 2px solid var(--color-espresso);
-  border-bottom: 2px solid var(--color-espresso);
+  background: #F7F3EB;
+  border-top: 1.5px solid #D5C7B2;
+  border-bottom: none;
   padding: 0.85rem 0.75rem;
   font-weight: 700;
   color: var(--color-espresso);
+}
+
+.reports-data-table tfoot .ledger-summary-row td:first-child {
+  border-bottom-left-radius: 10px;
+}
+
+.reports-data-table tfoot .ledger-summary-row td:last-child {
+  border-bottom-right-radius: 10px;
 }
 
 .summary-rev-tag {
@@ -3416,11 +3584,23 @@ select {
 }
 
 .summary-units-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  white-space: nowrap;
   background: #EAE6DF;
-  padding: 0.2rem 0.55rem;
-  border-radius: 4px;
-  font-size: 0.75rem;
+  padding: 0.24rem 0.55rem;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  font-weight: 700;
   color: var(--color-espresso);
+}
+
+.ledger-summary-pay-split {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
 }
 
 /* Clickable table rows for receipt modal */
@@ -3765,18 +3945,20 @@ select {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   width: 100%;
   height: 100%;
 }
 
 .chart-bar-column.cash {
-  width: clamp(12px, 24%, 22px);
+  width: 45%;
+  max-width: 90px;
   background: linear-gradient(180deg, #22C55E 0%, #15803D 100%);
 }
 
 .chart-bar-column.upi {
-  width: clamp(12px, 24%, 22px);
+  width: 45%;
+  max-width: 90px;
   background: linear-gradient(180deg, #60A5FA 0%, #2563EB 100%);
 }
 
@@ -3899,8 +4081,8 @@ select {
   display: flex;
   align-items: flex-end;
   justify-content: space-around;
-  gap: 0.75rem;
-  padding: 0 0.5rem;
+  gap: 0.15rem;
+  padding: 0 0.25rem;
   z-index: 1;
 }
 
@@ -3923,7 +4105,8 @@ select {
 }
 
 .chart-bar-column {
-  width: clamp(22px, 42%, 44px);
+  width: 78%;
+  max-width: 160px;
   background: linear-gradient(180deg, #D4AF37 0%, #8A6D3B 100%);
   border-radius: 6px 6px 0 0;
   transition: filter 0.2s ease, transform 0.2s ease, background 0.2s ease;
@@ -4555,6 +4738,68 @@ select {
   letter-spacing: 0.04em;
 }
 
+.pos-bill-brand-head {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  margin-bottom: 0.45rem;
+}
+
+.pos-printer-header-banner-wrap {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 0.1rem 1.75rem 0.35rem;
+}
+
+.pos-printer-header-banner {
+  width: 100%;
+  max-width: 310px;
+  height: auto;
+  display: block;
+  object-fit: contain;
+}
+
+.pos-bill-logo-img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  background: transparent;
+  flex-shrink: 0;
+}
+
+.pos-bill-logo-fallback {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  font-size: 0.88rem;
+  flex-shrink: 0;
+}
+
+.pos-bill-brand-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 0.08rem;
+}
+
+.pos-bill-outlet-name {
+  font-size: 0.88rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: var(--color-espresso);
+  line-height: 1.15;
+}
+
+.pos-bill-outlet-sub {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #78716C;
+}
+
 .pos-modal-items-summary {
   padding: 0.95rem 1.25rem;
   background: #FAF7F2;
@@ -4598,6 +4843,104 @@ select {
   font-weight: 900;
   color: #15803D;
   font-variant-numeric: tabular-nums;
+}
+
+.pos-modal-parcel-line {
+  color: #9A3412;
+  font-weight: 700;
+}
+
+.pos-parcel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 1.25rem;
+  background: #FFFBF5;
+  border-bottom: 1px solid #E9E2D8;
+}
+
+.pos-parcel-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.pos-parcel-title {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--color-espresso);
+}
+
+.pos-parcel-sub {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #B45309;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-parcel-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: #FFFFFF;
+  border: 1.5px solid #D6C7B2;
+  border-radius: 10px;
+  padding: 0.2rem 0.25rem;
+  flex-shrink: 0;
+}
+
+.pos-parcel-step-btn {
+  width: 32px;
+  height: 30px;
+  border-radius: 7px;
+  border: none;
+  background: #F4EFE8;
+  color: var(--color-espresso);
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.pos-parcel-step-btn:hover:not(:disabled) {
+  background: #D4B886;
+  color: #1C1714;
+}
+
+.pos-parcel-step-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.pos-parcel-step-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.pos-parcel-count {
+  min-width: 28px;
+  text-align: center;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--color-espresso);
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-modal-total-strip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.72rem 1.25rem;
+  background: #F5EFE6;
+  border-bottom: 1.5px dashed #D6CFC5;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--color-espresso);
 }
 
 .pos-payment-choice-section {
@@ -4706,6 +5049,77 @@ select {
 .btn-pos-next-order:hover {
   filter: brightness(1.08);
   transform: translateY(-1px);
+}
+
+/* Expanded Counter Bill & Payment Modal on Desktop (mobile <= 768px untouched) */
+@media (min-width: 769px) {
+  .pos-payment-modal {
+    max-width: 620px;
+  }
+
+  .pos-payment-modal .receipt-modal-head {
+    padding: 1.4rem 1.75rem 1rem;
+  }
+
+  .pos-payment-modal .receipt-cafe-title {
+    font-size: 1.4rem;
+  }
+
+  .pos-payment-modal .pos-modal-items-summary {
+    padding: 1.1rem 1.75rem;
+    max-height: 36vh;
+    gap: 0.55rem;
+  }
+
+  .pos-payment-modal .pos-modal-line {
+    font-size: 0.96rem;
+  }
+
+  .pos-payment-modal .pos-parcel-bar {
+    padding: 0.9rem 1.75rem;
+  }
+
+  .pos-payment-modal .pos-parcel-title {
+    font-size: 0.94rem;
+  }
+
+  .pos-payment-modal .pos-parcel-sub {
+    font-size: 0.78rem;
+  }
+
+  .pos-payment-modal .pos-modal-total-strip {
+    padding: 0.95rem 1.75rem;
+    font-size: 1.05rem;
+  }
+
+  .pos-payment-modal .pos-modal-total-amount {
+    font-size: 1.32rem;
+  }
+
+  .pos-payment-modal .pos-payment-choice-section {
+    padding: 1.25rem 1.75rem 1.65rem;
+  }
+
+  .pos-payment-modal .pos-payment-choice-grid {
+    gap: 1rem;
+  }
+
+  .pos-payment-modal .pos-pay-choice-btn {
+    padding: 1.15rem 1rem;
+    border-radius: 16px;
+  }
+
+  .pos-payment-modal .pos-pay-choice-btn strong {
+    font-size: 1.08rem;
+  }
+
+  .pos-payment-modal .pos-pay-choice-btn span {
+    font-size: 0.76rem;
+  }
+
+  .pos-payment-modal .pos-receipt-footer {
+    padding: 1.1rem 1.75rem 1.35rem;
+  }
 }
 
 @media (max-width: 960px) {
@@ -5013,14 +5427,16 @@ select {
     overflow: hidden;
   }
 
-  .master-period-pills {
+  .master-period-pills,
+  .reports-filters-bar .reports-pill-group {
     width: 100%;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.42rem;
   }
 
-  .master-period-pills .reports-period-pill {
+  .master-period-pills .reports-period-pill,
+  .reports-filters-bar .reports-pill-group .reports-period-pill {
     width: 100%;
     padding: 0.42rem 0.25rem;
     font-size: 0.72rem;
@@ -5028,6 +5444,11 @@ select {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .reports-filters-bar {
+    padding: 0.75rem 0.9rem;
+    gap: 0.6rem;
   }
 
   .cafe-admin-brand h2 {
@@ -5407,7 +5828,7 @@ select {
 
 /* Menu Manager Add/Edit Modal */
 .mm-form-modal {
-  max-width: 480px;
+  max-width: 540px;
 }
 
 .mm-modal-body {
@@ -5555,6 +5976,126 @@ select {
   align-items: center;
   justify-content: flex-end;
   gap: 0.55rem;
+}
+
+.master-permissions-box {
+  background: #FAF8F4;
+  border: 1px solid #E5DDD0;
+  border-radius: 12px;
+  padding: 0.75rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.master-permissions-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.master-permissions-sub {
+  font-size: 0.68rem;
+  color: #78716C;
+  font-weight: 500;
+}
+
+.master-default-view-select {
+  width: auto;
+  min-width: 195px;
+  padding: 0.35rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.master-permissions-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.master-perm-preset-btn {
+  border: 1px solid #DFC9A6;
+  background: #FFFFFF;
+  color: var(--color-espresso);
+  border-radius: 999px;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.67rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.master-perm-preset-btn:hover {
+  background: #FEF3C7;
+  border-color: var(--color-gold);
+}
+
+.master-permissions-table {
+  border: 1px solid #E5DDD0;
+  border-radius: 10px;
+  background: #FFFFFF;
+  overflow: hidden;
+}
+
+.master-perm-row {
+  display: grid;
+  grid-template-columns: 1fr 76px 76px;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.42rem 0.65rem;
+  border-bottom: 1px solid #F3EFE8;
+}
+
+.master-perm-row:last-child {
+  border-bottom: none;
+}
+
+.master-perm-header-row {
+  background: #F4EFE6;
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #57534E;
+}
+
+.master-perm-header-row span:not(:first-child) {
+  text-align: center;
+}
+
+.master-perm-label-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.master-perm-label-col strong {
+  font-size: 0.73rem;
+  color: var(--color-espresso);
+  line-height: 1.2;
+}
+
+.master-perm-label-col span {
+  font-size: 0.64rem;
+  color: #78716C;
+  line-height: 1.25;
+}
+
+.master-perm-check-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  margin: 0;
+}
+
+.master-perm-check-cell input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--color-espresso);
+  cursor: pointer;
 }
 
 /* ==========================================================================
@@ -6680,11 +7221,13 @@ select {
     padding: 0.65rem 0.8rem;
   }
 
-  .master-period-pills {
+  .master-period-pills,
+  .reports-filters-bar .reports-pill-group {
     gap: 0.35rem;
   }
 
-  .master-period-pills .reports-period-pill {
+  .master-period-pills .reports-period-pill,
+  .reports-filters-bar .reports-pill-group .reports-period-pill {
     padding: 0.4rem 0.2rem;
     font-size: 0.68rem;
   }
@@ -6710,5 +7253,82 @@ select {
   .master-delta-pill {
     font-size: 0.58rem;
     padding: 0.08rem 0.35rem;
+  }
+}
+
+/* ==========================================================================
+   COMBINED COUNTER DESK (TAKE ORDER + KITCHEN SPLIT SCREEN FOR WINDOWS PC)
+   ========================================================================== */
+.desk-portal-container {
+  background: #1A1614;
+}
+
+.desk-split-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.38fr) minmax(380px, 1fr);
+  gap: 1rem;
+  padding: 0.95rem 1.15rem 2rem;
+  align-items: start;
+  width: 100%;
+  max-width: 100%;
+}
+
+.desk-pos-pane {
+  min-width: 0;
+  background: #F2ECE4;
+  border-radius: 14px;
+  border: 1.5px solid rgba(197, 168, 128, 0.35);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.desk-pos-pane .pos-page-wrapper {
+  padding: 0.9rem 0.95rem 1.75rem;
+  gap: 0.8rem;
+}
+
+.desk-pos-pane .pos-workspace {
+  grid-template-columns: minmax(0, 1fr) 265px;
+  gap: 0.85rem;
+}
+
+.desk-pos-pane .pos-dishes-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.desk-pos-pane .pos-dishes-grid.grid-mode {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.desk-kitchen-pane {
+  min-width: 0;
+  background: #211B18;
+  border-radius: 14px;
+  border: 1.5px solid rgba(197, 168, 128, 0.28);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.desk-kitchen-pane .dashboard-mobile-wrap {
+  padding: 0.9rem 0.95rem 2rem;
+  gap: 0.9rem;
+}
+
+@media (max-width: 1320px) {
+  .desk-split-layout {
+    grid-template-columns: minmax(0, 1.25fr) minmax(340px, 1fr);
+    padding: 0.75rem 0.85rem 1.5rem;
+    gap: 0.75rem;
+  }
+
+  .desk-pos-pane .pos-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1024px) {
+  .desk-split-layout {
+    grid-template-columns: 1fr;
   }
 }

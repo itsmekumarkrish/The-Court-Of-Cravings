@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import confetti from 'canvas-confetti';
 import { placeOrder } from '../services/orderService';
-import { getOutletById, subscribeToCompanyAndOutlets } from '../services/outletService';
+import { getOutlets, getOutletById, subscribeToCompanyAndOutlets } from '../services/outletService';
 import {
   getMenuOverrides,
   subscribeToMenuOverrides,
@@ -12,7 +12,7 @@ import StaffAuthModal from './StaffAuthModal';
 import CategoryIcon from './CategoryIcon';
 import MenuDishCard from './MenuDishCard';
 import MenuViewToggle from './MenuViewToggle';
-import { Search, X, ArrowRight, CheckCircle2, ChefHat, Lock, Building2, Clock, ShoppingBag } from 'lucide-react';
+import { Search, X, ArrowRight, CheckCircle2, ChefHat, Lock, Building2, Clock, ShoppingBag, Minus, Plus } from 'lucide-react';
 
 const HD_AUTH_STORAGE_KEY = 'coc_hd_authenticated_v1';
 const CUSTOMER_VIEW_MODE_KEY = 'coc_customer_menu_view_v1';
@@ -20,7 +20,7 @@ const HD_PIN = '3752';
 
 export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenStaffPortal, onOpenTakeOrder }) {
   const [menuOverrides, setMenuOverrides] = useState(() => getMenuOverrides());
-  const [outletsVersion, setOutletsVersion] = useState(0);
+  const [outlets, setOutlets] = useState(() => getOutlets({ includeInactive: true }));
   const [isHdAuthenticated, setIsHdAuthenticated] = useState(() => {
     return typeof window !== 'undefined' ? sessionStorage.getItem(HD_AUTH_STORAGE_KEY) === 'true' : false;
   });
@@ -47,8 +47,8 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
     const unsubMenu = subscribeToMenuOverrides((next) => {
       setMenuOverrides(next);
     });
-    const unsubOutlets = subscribeToCompanyAndOutlets(() => {
-      setOutletsVersion(v => v + 1);
+    const unsubOutlets = subscribeToCompanyAndOutlets((nextOutlets) => {
+      setOutlets(nextOutlets);
     });
     return () => {
       unsubMenu();
@@ -57,9 +57,8 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
   }, []);
 
   const restaurant = useMemo(() => {
-    void outletsVersion;
-    return getOutletById(restaurantId);
-  }, [restaurantId, outletsVersion]);
+    return outlets.find(o => o.id === restaurantId) || getOutletById(restaurantId);
+  }, [outlets, restaurantId]);
 
   const effectiveMenu = useMemo(() => {
     const allowHd = Boolean(restaurant.hasCocHd) && isHdMode;
@@ -524,10 +523,14 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                      <div className="stepper-row" style={{ width: '70px', height: '28px' }}>
-                        <button onClick={() => updateQuantity(dishId, -1)}>−</button>
+                      <div className="stepper-row pos-cart-stepper">
+                        <button type="button" onClick={() => updateQuantity(dishId, -1)} aria-label={`Decrease ${dish.name}`}>
+                          <Minus size={14} strokeWidth={2.75} />
+                        </button>
                         <span className="stepper-val">{quantity}</span>
-                        <button onClick={() => updateQuantity(dishId, 1)}>+</button>
+                        <button type="button" onClick={() => updateQuantity(dishId, 1)} aria-label={`Increase ${dish.name}`}>
+                          <Plus size={14} strokeWidth={2.75} />
+                        </button>
                       </div>
                       <strong style={{ minWidth: '50px', textAlign: 'right', fontSize: '0.9rem' }}>
                         {restaurant.currency}{dish.price * quantity}

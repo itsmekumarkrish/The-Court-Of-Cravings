@@ -1,4 +1,5 @@
 import React from 'react';
+import { Minus, Plus } from 'lucide-react';
 
 const FALLBACK_DISH_IMG = '/images/food/court-diyanvi_the_court_of_cravings.jpg';
 
@@ -29,16 +30,17 @@ export default function MenuDishCard({
       onClick={() => onUpdateQuantity(dish.id, 1)}
       id={addButtonId}
     >
-      + ADD
+      <Plus size={14} strokeWidth={2.75} />
+      <span>ADD</span>
     </button>
   ) : (
     <div className="stepper-row">
       <button type="button" onClick={() => onUpdateQuantity(dish.id, -1)} aria-label={`Decrease ${dish.name}`}>
-        −
+        <Minus size={14} strokeWidth={2.75} />
       </button>
       <span className="stepper-val">{qty}</span>
       <button type="button" onClick={() => onUpdateQuantity(dish.id, 1)} aria-label={`Increase ${dish.name}`}>
-        +
+        <Plus size={14} strokeWidth={2.75} />
       </button>
     </div>
   );

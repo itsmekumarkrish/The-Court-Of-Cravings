@@ -1,0 +1,22 @@
+{
+  "cashier": {
+    "flavor": "cashier",
+    "appId": "com.myfoodcart.mysuruexpress.cashier",
+    "productName": "Mysuru Express Cashier",
+    "shortcutName": "Mysuru Express Cashier",
+    "startUrl": "https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=pos",
+    "windowTitle": "Mysuru Express Cashier • Counter POS & Kitchen",
+    "setupArtifact": "Mysuru-Express-Cashier-Setup-${version}.exe",
+    "portableArtifact": "Mysuru-Express-Cashier-Portable-${version}.exe"
+  },
+  "owner": {
+    "flavor": "owner",
+    "appId": "com.myfoodcart.mysuruexpress.owner",
+    "productName": "Mysuru Express Owner",
+    "shortcutName": "Mysuru Express Owner",
+    "startUrl": "https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=reports",
+    "windowTitle": "Mysuru Express Owner • Reports, Menu & Admin",
+    "setupArtifact": "Mysuru-Express-Owner-Setup-${version}.exe",
+    "portableArtifact": "Mysuru-Express-Owner-Portable-${version}.exe"
+  }
+}

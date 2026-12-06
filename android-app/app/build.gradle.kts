@@ -45,6 +45,34 @@ android {
             buildConfigField("String", "APP_BASE_URL", "\"https://myfoodcart-hub.vercel.app/u/talab-cafe-4827/?view=pos\"")
             buildConfigField("String", "APP_LOADING_TEXT", "\"Loading Talab Cafe POS...\"")
         }
+        create("mysuruExpress") {
+            dimension = "brand"
+            applicationId = "com.myfoodcart.mysuruexpress"
+            resValue("string", "app_name", "Mysuru Express")
+            buildConfigField("String", "APP_BASE_URL", "\"https://myfoodcart-hub.vercel.app/u/mysuru-express/\"")
+            buildConfigField("String", "APP_LOADING_TEXT", "\"Loading Mysuru Express...\"")
+        }
+        create("mysuruExpressReports") {
+            dimension = "brand"
+            applicationId = "com.myfoodcart.mysuruexpress.reports"
+            resValue("string", "app_name", "Mysuru Express Reports")
+            buildConfigField("String", "APP_BASE_URL", "\"https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=reports\"")
+            buildConfigField("String", "APP_LOADING_TEXT", "\"Loading Mysuru Express Reports...\"")
+        }
+        create("mysuruExpressKitchen") {
+            dimension = "brand"
+            applicationId = "com.myfoodcart.mysuruexpress.kitchen"
+            resValue("string", "app_name", "Mysuru Express Kitchen")
+            buildConfigField("String", "APP_BASE_URL", "\"https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=kitchen\"")
+            buildConfigField("String", "APP_LOADING_TEXT", "\"Loading Mysuru Express Kitchen...\"")
+        }
+        create("mysuruExpressPos") {
+            dimension = "brand"
+            applicationId = "com.myfoodcart.mysuruexpress.pos"
+            resValue("string", "app_name", "Mysuru Express POS")
+            buildConfigField("String", "APP_BASE_URL", "\"https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=pos\"")
+            buildConfigField("String", "APP_LOADING_TEXT", "\"Loading Mysuru Express POS...\"")
+        }
     }
 
     buildTypes {

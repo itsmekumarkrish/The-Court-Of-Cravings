@@ -1,0 +1,560 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { app, BrowserWindow, Menu, shell, ipcMain } = require('electron');
+
+const flavors = require('./app-flavors.json');
+
+function loadFlavorConfig() {
+  const packagedFlavorPath = path.join(__dirname, 'flavor.json');
+  try {
+    if (fs.existsSync(packagedFlavorPath)) {
+      return JSON.parse(fs.readFileSync(packagedFlavorPath, 'utf8'));
+    }
+  } catch {
+    // fallback below
+  }
+  const envKey = String(process.env.MYSURU_APP_FLAVOR || 'cashier').toLowerCase();
+  return flavors[envKey] || flavors.cashier;
+}
+
+const ACTIVE_FLAVOR = loadFlavorConfig();
+const APP_BASE_URL = ACTIVE_FLAVOR.startUrl || 'https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=pos';
+const IS_OWNER_FLAVOR = ACTIVE_FLAVOR.flavor === 'owner';
+
+const ALLOWED_HOSTS = new Set([
+  'myfoodcart-hub.vercel.app',
+  'the-court-of-cravings.vercel.app',
+  'hoas-hub.vercel.app'
+]);
+
+app.setAppUserModelId(ACTIVE_FLAVOR.appId || 'com.myfoodcart.mysuruexpress.cashier');
+
+// Allow order alert chimes & voice announcements on Windows without extra clicks
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+let mainWindow = null;
+
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+}
+
+function escapeHtml(val) {
+  return String(val || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function showDevicePickerModal(title, items) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const pickerWin = new BrowserWindow({
+      width: 440,
+      height: 390,
+      parent: mainWindow || undefined,
+      modal: Boolean(mainWindow),
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      backgroundColor: '#1C1714',
+      title,
+      autoHideMenuBar: true,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true
+      }
+    });
+
+    const buttonsHtml = items
+      .map(
+        (item) =>
+          `<button class="item-btn" onclick="window.location.hash='pick=' + encodeURIComponent('${escapeHtml(item.id).replace(/'/g, '%27')}')">
+            <strong>${escapeHtml(item.label)}</strong>
+            ${item.sub ? `<span>${escapeHtml(item.sub)}</span>` : ''}
+          </button>`
+      )
+      .join('');
+
+    const html = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { margin: 0; font-family: "Segoe UI", sans-serif; background: #1C1714; color: #F5EFE6; padding: 18px; }
+    h2 { margin: 0 0 6px; font-size: 16px; color: #E5D5B8; }
+    p { margin: 0 0 14px; font-size: 12px; color: #A8A29E; }
+    .list { display: flex; flex-direction: column; gap: 8px; max-height: 245px; overflow-y: auto; }
+    .item-btn { text-align: left; background: #2A2320; color: #FFFFFF; border: 1px solid rgba(212,184,134,0.35); border-radius: 10px; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+    .item-btn:hover { background: #3A312C; border-color: #D4B886; }
+    .item-btn strong { font-size: 13px; }
+    .item-btn span { font-size: 11px; color: #D4B886; }
+    .cancel-btn { margin-top: 12px; width: 100%; background: transparent; color: #D6CFC7; border: 1px solid #44403C; border-radius: 8px; padding: 8px; cursor: pointer; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h2>${escapeHtml(title)}</h2>
+  <p>Select your Seznik Veer or thermal printer device below:</p>
+  <div class="list">${buttonsHtml}</div>
+  <button class="cancel-btn" onclick="window.location.hash='cancel'">Cancel</button>
+</body>
+</html>`)}`;
+
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      if (!pickerWin.isDestroyed()) pickerWin.close();
+      resolve(val);
+    };
+
+    pickerWin.webContents.on('did-navigate-in-page', (_e, navUrl) => {
+      const hashIdx = navUrl.indexOf('#');
+      if (hashIdx === -1) return;
+      const hash = navUrl.slice(hashIdx + 1);
+      if (hash.startsWith('pick=')) {
+        finish(decodeURIComponent(hash.slice(5)));
+      } else if (hash === 'cancel') {
+        finish('');
+      }
+    });
+
+    pickerWin.on('closed', () => finish(''));
+    pickerWin.loadURL(html);
+  });
+}
+
+function buildOfflineHtml() {
+  return `data:text/html;charset=utf-8,${encodeURIComponent(`
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(ACTIVE_FLAVOR.productName)} — Connection Issue</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #1C1714;
+      color: #F5EFE6;
+      font-family: "Segoe UI", sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+    }
+    .card {
+      max-width: 420px;
+      background: #28211D;
+      border: 1px solid rgba(212, 184, 134, 0.35);
+      border-radius: 14px;
+      padding: 28px 24px;
+    }
+    h1 { margin: 0 0 10px; font-size: 20px; color: #E5D5B8; }
+    p { margin: 0 0 20px; font-size: 14px; color: #D6CFC7; line-height: 1.5; }
+    button {
+      background: #D4B886;
+      color: #1C1714;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 22px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Connection Issue</h1>
+    <p>Could not reach ${escapeHtml(ACTIVE_FLAVOR.productName)} servers. Check the Windows PC internet connection and click Retry.</p>
+    <button onclick="window.location.href='${APP_BASE_URL}'">Retry Now</button>
+  </div>
+</body>
+</html>
+  `)}`;
+}
+
+function buildApplicationMenu() {
+  if (IS_OWNER_FLAVOR) {
+    return Menu.buildFromTemplate([
+      {
+        label: ACTIVE_FLAVOR.productName,
+        submenu: [
+          {
+            label: 'Reports & Audit',
+            accelerator: 'CmdOrCtrl+Home',
+            click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=reports')
+          },
+          {
+            label: 'Daily Statement',
+            click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=statement')
+          },
+          {
+            label: 'Menu Manager',
+            click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=menu-manager')
+          },
+          {
+            label: 'Live Kitchen View',
+            click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=kitchen')
+          },
+          {
+            label: 'Counter POS',
+            click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=pos')
+          },
+          {
+            label: 'Company Master HQ',
+            click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/master/')
+          },
+          { type: 'separator' },
+          {
+            label: 'Reload',
+            accelerator: 'CmdOrCtrl+R',
+            click: () => mainWindow?.webContents.reloadIgnoringCache()
+          },
+          {
+            label: 'Toggle Fullscreen',
+            accelerator: 'F11',
+            click: () => mainWindow && mainWindow.setFullScreen(!mainWindow.isFullScreen())
+          },
+          { type: 'separator' },
+          { role: 'quit', label: 'Exit' }
+        ]
+      }
+    ]);
+  }
+
+  return Menu.buildFromTemplate([
+    {
+      label: ACTIVE_FLAVOR.productName,
+      submenu: [
+        {
+          label: 'Counter POS (Take Order)',
+          accelerator: 'CmdOrCtrl+Home',
+          click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=pos')
+        },
+        {
+          label: 'Live Kitchen View',
+          click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=kitchen')
+        },
+        {
+          label: 'Split Desk (POS + Kitchen)',
+          click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=desk')
+        },
+        { type: 'separator' },
+        {
+          label: 'Reload',
+          accelerator: 'CmdOrCtrl+R',
+          click: () => mainWindow?.webContents.reloadIgnoringCache()
+        },
+        {
+          label: 'Toggle Fullscreen',
+          accelerator: 'F11',
+          click: () => mainWindow && mainWindow.setFullScreen(!mainWindow.isFullScreen())
+        },
+        { type: 'separator' },
+        { role: 'quit', label: 'Exit' }
+      ]
+    }
+  ]);
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1024,
+    minHeight: 700,
+    backgroundColor: '#1C1714',
+    title: ACTIVE_FLAVOR.windowTitle,
+    icon: path.join(__dirname, 'build', 'icon.png'),
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false
+    }
+  });
+
+  const ses = mainWindow.webContents.session;
+
+  // Enable Web Serial, Web Bluetooth, and Audio permissions for Windows POS thermal printing
+  ses.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => {
+    try {
+      const host = new URL(requestingOrigin).hostname;
+      if (ALLOWED_HOSTS.has(host) && ['serial', 'bluetooth', 'media', 'notifications'].includes(permission)) {
+        return true;
+      }
+    } catch {
+      // ignore invalid origin
+    }
+    return false;
+  });
+
+  ses.setPermissionRequestHandler((_webContents, permission, callback, details) => {
+    try {
+      const host = new URL(details.requestingUrl || '').hostname;
+      if (ALLOWED_HOSTS.has(host) && ['serial', 'bluetooth', 'media', 'notifications'].includes(permission)) {
+        callback(true);
+        return;
+      }
+    } catch {
+      // ignore
+    }
+    callback(false);
+  });
+
+  ses.setDevicePermissionHandler((details) => {
+    try {
+      const host = new URL(details.origin || '').hostname;
+      return ALLOWED_HOSTS.has(host) && (details.deviceType === 'serial' || details.deviceType === 'bluetooth');
+    } catch {
+      return false;
+    }
+  });
+
+  // Allow Seznik Veer COM/USB Serial port selection inside Electron
+  let activeSerialPicker = false;
+  ses.on('select-serial-port', async (event, portList, _webContents, callback) => {
+    event.preventDefault();
+    if (!Array.isArray(portList) || portList.length === 0) {
+      callback('');
+      return;
+    }
+    if (portList.length === 1) {
+      callback(portList[0].portId);
+      return;
+    }
+    if (activeSerialPicker) {
+      callback('');
+      return;
+    }
+    activeSerialPicker = true;
+    try {
+      const chosenId = await showDevicePickerModal(
+        'Select Printer Serial / COM Port',
+        portList.map((p) => ({
+          id: p.portId,
+          label: p.displayName || p.portName || `Serial Port ${p.portId}`,
+          sub: p.portName ? `Port: ${p.portName}` : 'USB / Bluetooth COM Port'
+        }))
+      );
+      callback(chosenId || '');
+    } finally {
+      activeSerialPicker = false;
+    }
+  });
+
+  // Allow Bluetooth BLE printer selection inside Electron
+  let bleSelectionHandled = false;
+  ses.on('select-bluetooth-device', async (event, deviceList, callback) => {
+    event.preventDefault();
+    if (!Array.isArray(deviceList) || deviceList.length === 0 || bleSelectionHandled) {
+      return;
+    }
+    const matchingPrinter = deviceList.find((d) =>
+      /seznik|veer|pos|printer|mpt|rongta/i.test(d.deviceName || '')
+    );
+    if (matchingPrinter) {
+      bleSelectionHandled = true;
+      callback(matchingPrinter.deviceId);
+      setTimeout(() => { bleSelectionHandled = false; }, 1000);
+      return;
+    }
+    bleSelectionHandled = true;
+    try {
+      const chosenId = await showDevicePickerModal(
+        'Select Bluetooth Printer',
+        deviceList.map((d) => ({
+          id: d.deviceId,
+          label: d.deviceName || `Bluetooth Device (${d.deviceId.slice(0, 8)})`,
+          sub: 'BLE Thermal Printer'
+        }))
+      );
+      callback(chosenId || '');
+    } finally {
+      setTimeout(() => { bleSelectionHandled = false; }, 500);
+    }
+  });
+
+  Menu.setApplicationMenu(buildApplicationMenu());
+
+  mainWindow.maximize();
+  mainWindow.loadURL(APP_BASE_URL);
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      const parsed = new URL(url);
+      if (ALLOWED_HOSTS.has(parsed.hostname)) {
+        mainWindow?.loadURL(url);
+        return { action: 'deny' };
+      }
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        shell.openExternal(url);
+      }
+    } catch {
+      // ignore invalid URL
+    }
+    return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    try {
+      const parsed = new URL(url);
+      if (url.startsWith('data:')) return;
+      if (!ALLOWED_HOSTS.has(parsed.hostname)) {
+        event.preventDefault();
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          shell.openExternal(url);
+        }
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  });
+
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedURL, isMainFrame) => {
+    if (isMainFrame && errorCode !== -3 && !String(validatedURL || '').startsWith('data:')) {
+      mainWindow?.loadURL(buildOfflineHtml());
+    }
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+}
+
+let windowsPrintMutex = Promise.resolve();
+
+function registerPrinterIpc() {
+  ipcMain.handle('printer:list', async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return [];
+    const list = await mainWindow.webContents.getPrintersAsync();
+    return (list || []).map((p) => ({
+      name: p.name,
+      displayName: p.displayName || p.name,
+      description: p.description || '',
+      isDefault: Boolean(p.isDefault),
+      status: p.status ?? 0
+    }));
+  });
+
+  ipcMain.handle('printer:print-html', async (_event, payload = {}) => {
+    const runJob = () =>
+      new Promise((resolve, reject) => {
+        const html = String(payload.html || '');
+        const printerName = String(payload.printerName || '').trim();
+        const paperWidthMm = Number(payload.paperWidthMm) === 58 ? 58 : 80;
+        if (!html) {
+          reject(new Error('Receipt HTML is empty.'));
+          return;
+        }
+
+        const printWin = new BrowserWindow({
+          show: false,
+          width: paperWidthMm === 58 ? 240 : 320,
+          height: 600,
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true
+          }
+        });
+
+        let finished = false;
+        const cleanup = () => {
+          if (!printWin.isDestroyed()) {
+            printWin.close();
+          }
+        };
+
+        const timeoutTimer = setTimeout(() => {
+          if (!finished) {
+            finished = true;
+            cleanup();
+            reject(new Error('Windows printer job timed out.'));
+          }
+        }, 15000);
+
+        printWin.webContents.once('did-finish-load', async () => {
+          try {
+            const measuredHeightMicrons = await printWin.webContents.executeJavaScript(`
+              (async () => {
+                await Promise.all(
+                  Array.from(document.images).map((img) =>
+                    img.complete ? Promise.resolve() : new Promise((r) => { img.onload = r; img.onerror = r; })
+                  )
+                );
+                return Math.max(45000, Math.ceil((document.body.scrollHeight || 300) * 264.58) + 8000);
+              })();
+            `);
+
+            const printOptions = {
+              silent: true,
+              printBackground: true,
+              margins: { marginType: 'none' },
+              pageSize: {
+                width: paperWidthMm * 1000,
+                height: Math.min(2000000, Number(measuredHeightMicrons) || 140000)
+              }
+            };
+            if (printerName) {
+              printOptions.deviceName = printerName;
+            }
+
+            printWin.webContents.print(printOptions, (success, failureReason) => {
+              if (finished) return;
+              finished = true;
+              clearTimeout(timeoutTimer);
+              cleanup();
+              if (success) {
+                resolve({ ok: true, printerName: printerName || 'Default Windows Printer' });
+              } else {
+                reject(new Error(failureReason || 'Windows printer failed to print.'));
+              }
+            });
+          } catch (err) {
+            if (finished) return;
+            finished = true;
+            clearTimeout(timeoutTimer);
+            cleanup();
+            reject(err);
+          }
+        });
+
+        printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+      });
+
+    const next = windowsPrintMutex.then(runJob, runJob);
+    windowsPrintMutex = next.catch(() => {});
+    return next;
+  });
+}
+
+app.whenReady().then(() => {
+  registerPrinterIpc();
+  createWindow();
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
+
+app.on('activate', () => {
+  if (BrowserWindow.getAllWindows().length === 0) {
+    createWindow();
+  }
+});

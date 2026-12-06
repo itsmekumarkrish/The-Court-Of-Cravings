@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { placeOrder } from '../services/orderService';
-import { getOutletById, subscribeToCompanyAndOutlets } from '../services/outletService';
+import { getOutlets, getOutletById, canRoleAccessView, subscribeToCompanyAndOutlets } from '../services/outletService';
 import {
   getMenuOverrides,
   subscribeToMenuOverrides,
@@ -12,7 +12,14 @@ import {
   connectPersistentBlePrinter,
   reconnectSavedBlePrinter,
   disconnectPersistentBlePrinter,
-  isPersistentBleConnected
+  isPersistentBleConnected,
+  getTransparentPrintLogoDataUrl,
+  isWindowsDesktopApp,
+  getPrinterPaperWidth,
+  setPrinterPaperWidth,
+  getSavedWindowsPrinter,
+  setSavedWindowsPrinter,
+  listWindowsThermalPrinters
 } from '../services/thermalPrinterService';
 import ReceiptModal from './ReceiptModal';
 import StaffAuthModal from './StaffAuthModal';
@@ -21,25 +28,37 @@ import MenuDishCard from './MenuDishCard';
 import MenuViewToggle from './MenuViewToggle';
 import {
   Search, X, Banknote, Smartphone,
-  Bluetooth, CheckCircle2, AlertCircle, Loader2, Trash2, Printer, Building2, Lock
+  Bluetooth, CheckCircle2, AlertCircle, Loader2, Trash2, Printer, Building2, Lock, ChefHat,
+  Minus, Plus, FileText, Usb, RefreshCw
 } from 'lucide-react';
 
 const HD_AUTH_STORAGE_KEY = 'coc_hd_authenticated_v1';
 const POS_VIEW_MODE_KEY = 'coc_pos_menu_view_v1';
 const HD_PIN = '3752';
+const PARCEL_UNIT_CHARGE = 5;
 
 const getPosAutoPrintStorageKey = (outletId) => `coc_pos_autoprint_v1_${outletId}`;
+const getPosSendKitchenStorageKey = (outletId) => `coc_pos_send_kitchen_v1_${outletId}`;
 
 const readStoredAutoPrint = (outletId) => {
   if (typeof window === 'undefined') return false;
   return localStorage.getItem(getPosAutoPrintStorageKey(outletId)) === 'true';
 };
 
+const readStoredSendKitchen = (outletId, defaultEnabled = false) => {
+  if (typeof window === 'undefined') return defaultEnabled;
+  const raw = localStorage.getItem(getPosSendKitchenStorageKey(outletId));
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return defaultEnabled;
+};
+
 export default function CafeOrderTaking({
-  currentRestaurantId = 'court-diyanvi'
+  currentRestaurantId = 'court-diyanvi',
+  isDeskMode = false
 }) {
   const [menuOverrides, setMenuOverrides] = useState(() => getMenuOverrides());
-  const [outletsVersion, setOutletsVersion] = useState(0);
+  const [outlets, setOutlets] = useState(() => getOutlets({ includeInactive: true }));
   const [isHdAuthenticated, setIsHdAuthenticated] = useState(() => {
     return typeof window !== 'undefined' ? sessionStorage.getItem(HD_AUTH_STORAGE_KEY) === 'true' : false;
   });
@@ -60,6 +79,7 @@ export default function CafeOrderTaking({
   };
   const [cart, setCart] = useState({});
   const [orderNotes, setOrderNotes] = useState('');
+  const [parcelCount, setParcelCount] = useState(0);
 
   const [isBillModalOpen, setIsBillModalOpen] = useState(false);
   const [billedOrder, setBilledOrder] = useState(null);
@@ -74,13 +94,21 @@ export default function CafeOrderTaking({
     outletId: currentRestaurantId,
     enabled: readStoredAutoPrint(currentRestaurantId)
   }));
+  const [sendKitchenPref, setSendKitchenPref] = useState(null);
+  const [paperPref, setPaperPref] = useState(null);
+  const [savedWinPrinterPref, setSavedWinPrinterPref] = useState(null);
+  const [showWinPrinterModal, setShowWinPrinterModal] = useState(false);
+  const [winPrinters, setWinPrinters] = useState([]);
+  const [loadingWinPrinters, setLoadingWinPrinters] = useState(false);
+  const [winPrinterError, setWinPrinterError] = useState('');
+  const isWinApp = isWindowsDesktopApp();
 
   useEffect(() => {
     const unsubMenu = subscribeToMenuOverrides((next) => {
       setMenuOverrides(next);
     });
-    const unsubOutlets = subscribeToCompanyAndOutlets(() => {
-      setOutletsVersion(v => v + 1);
+    const unsubOutlets = subscribeToCompanyAndOutlets((nextOutlets) => {
+      setOutlets(nextOutlets);
     });
     return () => {
       unsubMenu();
@@ -101,9 +129,24 @@ export default function CafeOrderTaking({
   }, []);
 
   const restaurant = useMemo(() => {
-    void outletsVersion;
-    return getOutletById(currentRestaurantId);
-  }, [currentRestaurantId, outletsVersion]);
+    return outlets.find(o => o.id === currentRestaurantId) || getOutletById(currentRestaurantId);
+  }, [outlets, currentRestaurantId]);
+
+  const rawOutletLogo = restaurant?.logo || restaurant?.logoWhite || '';
+  const [transparentLogoUrl, setTransparentLogoUrl] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    if (!rawOutletLogo) return () => { active = false; };
+    getTransparentPrintLogoDataUrl(rawOutletLogo).then((cleanUrl) => {
+      if (active && cleanUrl) {
+        setTransparentLogoUrl(cleanUrl);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [rawOutletLogo]);
 
   const autoPrintEnabled =
     autoPrintPref.outletId === restaurant.id
@@ -116,6 +159,61 @@ export default function CafeOrderTaking({
       localStorage.setItem(getPosAutoPrintStorageKey(restaurant.id), next ? 'true' : 'false');
     }
     setAutoPrintPref({ outletId: restaurant.id, enabled: next });
+  };
+
+  const defaultSendToKitchen = Boolean(
+    isDeskMode ||
+    restaurant.defaultView === 'pos' ||
+    canRoleAccessView(restaurant, 'cashier', 'kitchen')
+  );
+
+  const sendToKitchenEnabled =
+    sendKitchenPref && sendKitchenPref.outletId === restaurant.id
+      ? sendKitchenPref.enabled
+      : readStoredSendKitchen(restaurant.id, defaultSendToKitchen);
+
+  const handleToggleSendToKitchen = () => {
+    const next = !sendToKitchenEnabled;
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(getPosSendKitchenStorageKey(restaurant.id), next ? 'true' : 'false');
+    }
+    setSendKitchenPref({ outletId: restaurant.id, enabled: next });
+  };
+
+  const paperWidth =
+    paperPref && paperPref.outletId === restaurant.id
+      ? paperPref.width
+      : getPrinterPaperWidth(restaurant.id);
+
+  const handleTogglePaperWidth = () => {
+    const next = paperWidth === '80mm' ? '58mm' : '80mm';
+    const saved = setPrinterPaperWidth(restaurant.id, next);
+    setPaperPref({ outletId: restaurant.id, width: saved });
+  };
+
+  const savedWinPrinter =
+    savedWinPrinterPref && savedWinPrinterPref.outletId === restaurant.id
+      ? savedWinPrinterPref.name
+      : getSavedWindowsPrinter(restaurant.id);
+
+  const handleOpenWinPrinterModal = async () => {
+    setShowWinPrinterModal(true);
+    setLoadingWinPrinters(true);
+    setWinPrinterError('');
+    try {
+      const list = await listWindowsThermalPrinters();
+      setWinPrinters(Array.isArray(list) ? list : []);
+    } catch (err) {
+      setWinPrinterError(err?.message || 'Unable to load installed Windows printers.');
+    } finally {
+      setLoadingWinPrinters(false);
+    }
+  };
+
+  const handleSelectWinPrinter = (printerName) => {
+    setSavedWindowsPrinter(restaurant.id, printerName);
+    setSavedWinPrinterPref({ outletId: restaurant.id, name: printerName });
+    setShowWinPrinterModal(false);
   };
 
   const effectiveMenu = useMemo(() => {
@@ -184,6 +282,9 @@ export default function CafeOrderTaking({
     return cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   }, [cartItems]);
 
+  const parcelChargeTotal = parcelCount * PARCEL_UNIT_CHARGE;
+  const finalBillTotal = totalPrice + parcelChargeTotal;
+
   const updateQuantity = (dishId, delta) => {
     setCart(prev => {
       const next = (prev[dishId] || 0) + delta;
@@ -213,15 +314,27 @@ export default function CafeOrderTaking({
     }
   };
 
-  const triggerAutomaticPrint = async (order) => {
+  const triggerAutomaticPrint = async (order, { forceSelectSerial = false } = {}) => {
     setPrintError('');
     setPrintSuccess(false);
     setIsPrinting(true);
     setPrintStatus('Printing bill...');
+    let guardTimer = null;
     try {
-      const msg = await printOrderAutomatically(order, restaurant, (status) => {
-        setPrintStatus(status);
+      const printPromise = printOrderAutomatically(
+        order,
+        restaurant,
+        (status) => {
+          setPrintStatus(status);
+        },
+        { forceSelectSerial }
+      );
+      const guardPromise = new Promise((_, reject) => {
+        guardTimer = setTimeout(() => {
+          reject(new Error('Printer timed out. Turn printer OFF/ON or reconnect and tap Reprint.'));
+        }, 28000);
       });
+      const msg = await Promise.race([printPromise, guardPromise]);
       setBleReady(isPersistentBleConnected());
       setDidPrintReceipt(true);
       setPrintSuccess(true);
@@ -236,6 +349,7 @@ export default function CafeOrderTaking({
         setPrintError(err?.message || 'Could not print automatically. Order is saved — tap View / Reprint.');
       }
     } finally {
+      if (guardTimer) clearTimeout(guardTimer);
       setIsPrinting(false);
     }
   };
@@ -243,6 +357,7 @@ export default function CafeOrderTaking({
   const handleOpenBillPrompt = () => {
     if (totalItemsCount === 0) return;
     setBilledOrder(null);
+    setParcelCount(0);
     setPrintStatus('');
     setPrintError('');
     setPrintSuccess(false);
@@ -253,22 +368,38 @@ export default function CafeOrderTaking({
   const handleSelectPaymentAndPrint = async (paymentMethod) => {
     if (totalItemsCount === 0) return;
 
+    const sendToKitchen = sendToKitchenEnabled && !isHdMode;
+    const finalItems = parcelCount > 0
+      ? [
+          ...cartItems,
+          {
+            id: 'parcel-charge',
+            name: 'Parcel Charge',
+            price: PARCEL_UNIT_CHARGE,
+            quantity: parcelCount
+          }
+        ]
+      : cartItems;
+
     const newOrder = placeOrder({
       restaurantId: restaurant.id,
-      items: cartItems,
-      totalAmount: totalPrice,
+      items: finalItems,
+      totalAmount: finalBillTotal,
       notes: orderNotes,
       orderType: isHdMode ? 'hd' : 'regular',
       paymentMethod,
-      status: 'completed',
-      dismissedFromKitchen: true,
+      status: sendToKitchen ? 'preparing' : 'completed',
+      dismissedFromKitchen: !sendToKitchen,
       orderSource: 'cafe-pos',
-      skipKitchenAutoPrint: true
+      skipKitchenAutoPrint: true,
+      parcelCount,
+      parcelCharge: parcelChargeTotal
     });
 
     setBilledOrder(newOrder);
     setCart({});
     setOrderNotes('');
+    setParcelCount(0);
 
     if (autoPrintEnabled) {
       await triggerAutomaticPrint(newOrder);
@@ -277,7 +408,11 @@ export default function CafeOrderTaking({
       setPrintError('');
       setDidPrintReceipt(false);
       setPrintSuccess(true);
-      setPrintStatus('Order recorded as Done (Auto-Print OFF)');
+      setPrintStatus(
+        sendToKitchen
+          ? 'Sent to Kitchen View (Auto-Print OFF)'
+          : 'Order recorded as Done (Auto-Print OFF)'
+      );
     }
   };
 
@@ -320,6 +455,7 @@ export default function CafeOrderTaking({
   const handleStartNextOrder = () => {
     setIsBillModalOpen(false);
     setBilledOrder(null);
+    setParcelCount(0);
     setPrintStatus('');
     setPrintError('');
     setPrintSuccess(false);
@@ -334,12 +470,31 @@ export default function CafeOrderTaking({
           <h2 className="reports-headline">Counter Order Taking & Billing</h2>
           <p className="reports-subhead">
             {autoPrintEnabled
-              ? 'Tap items → Bill → Choose Online or Cash → Auto-Print 58mm Receipt'
+              ? 'Tap items → Bill → Choose Online or Cash → Auto-Print Receipt'
               : 'Tap items → Bill → Choose Online or Cash → Record Order Instantly (Auto-Print OFF)'}
           </p>
         </div>
 
         <div className="reports-toolbar-actions">
+          {(isDeskMode || defaultSendToKitchen) && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={sendToKitchenEnabled}
+              onClick={handleToggleSendToKitchen}
+              className={`reports-action-btn ${sendToKitchenEnabled ? 'rawbt' : 'secondary'}`}
+              title={
+                sendToKitchenEnabled
+                  ? 'Counter orders automatically appear in the Live Kitchen Feed'
+                  : 'Counter orders are marked completed directly without queueing in Kitchen View'
+              }
+              id="pos-send-kitchen-toggle-btn"
+            >
+              <ChefHat size={13} />
+              <span>{sendToKitchenEnabled ? 'Kitchen Queue: ON' : 'Kitchen Queue: OFF'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             role="switch"
@@ -356,6 +511,38 @@ export default function CafeOrderTaking({
             <Printer size={13} />
             <span>{autoPrintEnabled ? 'Auto-Print: ON' : 'Auto-Print: OFF'}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={handleTogglePaperWidth}
+            className={`reports-action-btn ${paperWidth === '80mm' ? 'rawbt' : 'secondary'}`}
+            title={
+              paperWidth === '80mm'
+                ? '80mm (3-inch) Auto-Cut thermal receipt layout (Helett H80I). Click to switch to 58mm.'
+                : '58mm (2-inch) thermal receipt layout (Seznik Veer). Click to switch to 80mm.'
+            }
+            id="pos-paper-width-btn"
+          >
+            <FileText size={13} />
+            <span>{paperWidth === '80mm' ? 'Paper: 80mm' : 'Paper: 58mm'}</span>
+          </button>
+
+          {isWinApp && (
+            <button
+              type="button"
+              onClick={handleOpenWinPrinterModal}
+              className={`reports-action-btn ${savedWinPrinter ? 'rawbt' : 'bluetooth'}`}
+              title={
+                savedWinPrinter
+                  ? `Windows USB Printer: ${savedWinPrinter} (click to change)`
+                  : 'Select installed Windows USB thermal printer (Helett H80I / POS-80)'
+              }
+              id="pos-usb-printer-btn"
+            >
+              <Usb size={13} />
+              <span>{savedWinPrinter ? `USB: ${savedWinPrinter.slice(0, 14)}` : 'USB Printer'}</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -568,13 +755,17 @@ export default function CafeOrderTaking({
                       </span>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
-                      <div className="stepper-row" style={{ width: '68px', height: '26px' }}>
-                        <button type="button" onClick={() => updateQuantity(item.id, -1)}>−</button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexShrink: 0 }}>
+                      <div className="stepper-row pos-cart-stepper">
+                        <button type="button" onClick={() => updateQuantity(item.id, -1)} aria-label={`Decrease ${item.name}`}>
+                          <Minus size={14} strokeWidth={2.75} />
+                        </button>
                         <span className="stepper-val">{item.quantity}</span>
-                        <button type="button" onClick={() => updateQuantity(item.id, 1)}>+</button>
+                        <button type="button" onClick={() => updateQuantity(item.id, 1)} aria-label={`Increase ${item.name}`}>
+                          <Plus size={14} strokeWidth={2.75} />
+                        </button>
                       </div>
-                      <strong style={{ minWidth: '46px', textAlign: 'right', fontSize: '0.86rem' }}>
+                      <strong style={{ minWidth: '46px', textAlign: 'right', fontSize: '0.88rem', fontVariantNumeric: 'tabular-nums' }}>
                         {restaurant.currency}{item.price * item.quantity}
                       </strong>
                     </div>
@@ -654,6 +845,37 @@ export default function CafeOrderTaking({
               >
                 <X size={16} />
               </button>
+              {restaurant?.printerHeaderImage || restaurant?.id === 'mysuru-express' ? (
+                <div className="pos-printer-header-banner-wrap">
+                  <img
+                    src={restaurant?.printerHeaderImage || '/mysuru-express-printer-header.png'}
+                    alt={`${restaurant?.name || 'Mysuru Express'} Header`}
+                    className="pos-printer-header-banner"
+                  />
+                </div>
+              ) : (
+                <div className="pos-bill-brand-head">
+                  {rawOutletLogo ? (
+                    <img
+                      src={transparentLogoUrl || rawOutletLogo}
+                      alt={restaurant.name}
+                      className="pos-bill-logo-img"
+                    />
+                  ) : (
+                    <div className="outlet-monogram-badge pos-bill-logo-fallback">
+                      {(restaurant?.name || 'MC').slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="pos-bill-brand-text">
+                    <span className="pos-bill-outlet-name">
+                      {(restaurant?.name || 'MYSURU EXPRESS').toUpperCase()}
+                    </span>
+                    {restaurant?.tagline && (
+                      <span className="pos-bill-outlet-sub">{restaurant.tagline}</span>
+                    )}
+                  </div>
+                </div>
+              )}
               <h2 className="receipt-cafe-title">
                 {billedOrder
                   ? `TOKEN #${billedOrder.id}`
@@ -680,10 +902,50 @@ export default function CafeOrderTaking({
                       <strong>{restaurant.currency}{item.price * item.quantity}</strong>
                     </div>
                   ))}
-                  <div className="pos-modal-total">
-                    <span>Total Bill Amount</span>
-                    <strong className="pos-modal-total-amount">{restaurant.currency}{totalPrice}</strong>
+                  {parcelCount > 0 && (
+                    <div className="pos-modal-line pos-modal-parcel-line">
+                      <span>{parcelCount}× Parcel Charge ({restaurant.currency}{PARCEL_UNIT_CHARGE})</span>
+                      <strong>{restaurant.currency}{parcelChargeTotal}</strong>
+                    </div>
+                  )}
+                </div>
+
+                {/* Parcel Charge Stepper (Always visible before printing bill) */}
+                <div className="pos-parcel-bar" id="pos-parcel-bar">
+                  <div className="pos-parcel-info">
+                    <span className="pos-parcel-title">Parcel Charge</span>
+                    <span className="pos-parcel-sub">
+                      {restaurant.currency}{PARCEL_UNIT_CHARGE} per parcel{parcelCount > 0 ? ` • +${restaurant.currency}${parcelChargeTotal}` : ''}
+                    </span>
                   </div>
+
+                  <div className="pos-parcel-stepper" role="group" aria-label="Parcel count">
+                    <button
+                      type="button"
+                      className="pos-parcel-step-btn"
+                      onClick={() => setParcelCount(prev => Math.max(0, prev - 1))}
+                      disabled={parcelCount === 0}
+                      aria-label="Decrease parcel count"
+                      id="pos-parcel-dec-btn"
+                    >
+                      −
+                    </button>
+                    <span className="pos-parcel-count" id="pos-parcel-count">{parcelCount}</span>
+                    <button
+                      type="button"
+                      className="pos-parcel-step-btn"
+                      onClick={() => setParcelCount(prev => prev + 1)}
+                      aria-label="Increase parcel count"
+                      id="pos-parcel-inc-btn"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+
+                <div className="pos-modal-total-strip">
+                  <span>Total Bill Amount</span>
+                  <strong className="pos-modal-total-amount">{restaurant.currency}{finalBillTotal}</strong>
                 </div>
 
                 <div className="pos-payment-choice-section">
@@ -761,6 +1023,32 @@ export default function CafeOrderTaking({
                       <span>{isPrinting ? 'Printing...' : didPrintReceipt ? 'Reprint' : 'Print Bill'}</span>
                     </button>
 
+                    {!isWinApp && typeof navigator !== 'undefined' && !/Android/i.test(navigator.userAgent) && navigator.serial && !bleReady && (
+                      <button
+                        type="button"
+                        onClick={() => triggerAutomaticPrint(billedOrder, { forceSelectSerial: true })}
+                        disabled={isPrinting}
+                        className="reports-action-btn secondary pos-footer-btn"
+                        title="Pick Seznik-Veer serial port and reprint"
+                        id="pos-change-port-btn"
+                      >
+                        <span>Change Port</span>
+                      </button>
+                    )}
+
+                    {isWinApp && !bleReady && (
+                      <button
+                        type="button"
+                        onClick={handleOpenWinPrinterModal}
+                        disabled={isPrinting}
+                        className="reports-action-btn secondary pos-footer-btn"
+                        title="Pick installed Windows USB printer (Helett H80I / POS-80)"
+                        id="pos-change-usb-printer-btn"
+                      >
+                        <span>USB Printer</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => setReceiptPreviewOrder(billedOrder)}
@@ -791,6 +1079,105 @@ export default function CafeOrderTaking({
           restaurant={restaurant}
           onClose={() => setReceiptPreviewOrder(null)}
         />
+      )}
+
+      {showWinPrinterModal && (
+        <div
+          className="pos-modal-backdrop"
+          onClick={() => setShowWinPrinterModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="win-printer-modal-title"
+        >
+          <div
+            className="pos-modal-card"
+            style={{ maxWidth: '430px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="pos-modal-header">
+              <div>
+                <h3 id="win-printer-modal-title" style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700 }}>
+                  Windows USB Thermal Printer
+                </h3>
+                <p style={{ margin: '0.2rem 0 0', fontSize: '0.78rem', opacity: 0.78 }}>
+                  Helett H80I / POS-80 prints silently and auto-cuts on {paperWidth} roll
+                </p>
+              </div>
+              <button
+                type="button"
+                className="pos-modal-close"
+                onClick={() => setShowWinPrinterModal(false)}
+                aria-label="Close printer picker"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ padding: '0.9rem 1.25rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.15rem' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                  Current: {savedWinPrinter || 'Auto-Detect (Helett / POS-80 / Default)'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleOpenWinPrinterModal}
+                  disabled={loadingWinPrinters}
+                  className="reports-action-btn secondary"
+                  style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
+                >
+                  <RefreshCw size={12} className={loadingWinPrinters ? 'spin-slow' : ''} />
+                  <span>Refresh</span>
+                </button>
+              </div>
+
+              {winPrinterError && (
+                <div className="receipt-status-banner error">
+                  <span>{winPrinterError}</span>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => handleSelectWinPrinter('')}
+                className={`reports-action-btn ${!savedWinPrinter ? 'rawbt' : 'secondary'}`}
+                style={{ justifyContent: 'space-between', width: '100%', padding: '0.65rem 0.85rem' }}
+              >
+                <span>Auto-Detect (Helett / POS-80 / Default)</span>
+                {!savedWinPrinter && <CheckCircle2 size={14} />}
+              </button>
+
+              {loadingWinPrinters ? (
+                <div style={{ padding: '1rem', textAlign: 'center', fontSize: '0.82rem', opacity: 0.75 }}>
+                  Scanning installed Windows printers...
+                </div>
+              ) : winPrinters.length === 0 ? (
+                <div style={{ padding: '0.85rem', fontSize: '0.8rem', opacity: 0.75, border: '1px dashed rgba(128,128,128,0.35)', borderRadius: '8px' }}>
+                  No Windows printers found yet. Install the Helett H80I Windows driver when the printer arrives, plug in the USB cable, and click Refresh.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', maxHeight: '220px', overflowY: 'auto' }}>
+                  {winPrinters.map((p) => {
+                    const isSelected = savedWinPrinter === p.name;
+                    return (
+                      <button
+                        key={p.name}
+                        type="button"
+                        onClick={() => handleSelectWinPrinter(p.name)}
+                        className={`reports-action-btn ${isSelected ? 'rawbt' : 'secondary'}`}
+                        style={{ justifyContent: 'space-between', width: '100%', padding: '0.6rem 0.85rem', textAlign: 'left' }}
+                      >
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {p.displayName || p.name}{p.isDefault ? ' (Default)' : ''}
+                        </span>
+                        {isSelected && <CheckCircle2 size={14} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* COC HD Passcode Modal */}

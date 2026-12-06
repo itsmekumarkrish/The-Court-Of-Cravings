@@ -12,7 +12,8 @@ import {
 import {
   getOutlets, getCompanyConfig, subscribeToCompanyAndOutlets,
   syncCompanyAndOutletsFromCloud, createOutlet, updateOutlet,
-  deleteOutlet, updateCompanyConfig, PRIMARY_OUTLET, DEFAULT_TAKE_ORDER_PIN
+  deleteOutlet, updateCompanyConfig, PRIMARY_OUTLET, DEFAULT_TAKE_ORDER_PIN,
+  OUTLET_PERMISSION_VIEWS, getDefaultOutletPermissions, normalizeOutletPermissions
 } from '../services/outletService';
 import { copyMenuToOutlet, compressImageToDataUrl } from '../services/menuService';
 import { usePwaInstall } from '../hooks/usePwaInstall';
@@ -116,6 +117,10 @@ export default function MasterDashboard({
   const [outletGstin, setOutletGstin] = useState('');
   const [outletPin, setOutletPin] = useState('');
   const [outletTakeOrderPin, setOutletTakeOrderPin] = useState(DEFAULT_TAKE_ORDER_PIN);
+  const [outletDefaultView, setOutletDefaultView] = useState('customer');
+  const [outletPermissions, setOutletPermissions] = useState(() =>
+    getDefaultOutletPermissions('', 'customer')
+  );
   const [outletLogo, setOutletLogo] = useState('');
   const [outletIsActive, setOutletIsActive] = useState(true);
   const [starterMenuSourceId, setStarterMenuSourceId] = useState('');
@@ -269,14 +274,14 @@ export default function MasterDashboard({
     const dishMap = {};
     scopedOrders.forEach(o => {
       const restId = o.restaurantId || PRIMARY_OUTLET.id;
-      const outletName = outletNameMap[restId] || 'Outlet';
+      const orderOutletName = outletNameMap[restId] || 'Outlet';
       (o.items || []).forEach(it => {
         const name = it.name || 'Item';
         const qty = Number(it.quantity) || 1;
         const unitPrice = Number(it.price) || 0;
         const key = `${restId}::${name}`;
         if (!dishMap[key]) {
-          dishMap[key] = { key, name, outletName, qty: 0, revenue: 0 };
+          dishMap[key] = { key, name, outletName: orderOutletName, qty: 0, revenue: 0 };
         }
         dishMap[key].qty += qty;
         dishMap[key].revenue += unitPrice * qty;
@@ -451,6 +456,8 @@ export default function MasterDashboard({
     setOutletGstin('');
     setOutletPin('');
     setOutletTakeOrderPin(DEFAULT_TAKE_ORDER_PIN);
+    setOutletDefaultView('customer');
+    setOutletPermissions(getDefaultOutletPermissions('', 'customer'));
     setOutletLogo('');
     setOutletIsActive(true);
     setStarterMenuSourceId('');
@@ -466,8 +473,11 @@ export default function MasterDashboard({
     setOutletPhone(outlet.phone || '');
     setOutletAddress(outlet.address || '');
     setOutletGstin(outlet.gstin || '');
+    const resolvedDefault = outlet.defaultView === 'pos' || outlet.id === 'mysuru-express' ? 'pos' : 'customer';
     setOutletPin(outlet.staffPin || '');
     setOutletTakeOrderPin(outlet.takeOrderPin || DEFAULT_TAKE_ORDER_PIN);
+    setOutletDefaultView(resolvedDefault);
+    setOutletPermissions(normalizeOutletPermissions(outlet.permissions, outlet.id, resolvedDefault));
     setOutletLogo(outlet.logo || '');
     setOutletIsActive(outlet.isActive !== false);
     setStarterMenuSourceId('');
@@ -521,6 +531,8 @@ export default function MasterDashboard({
           gstin: outletGstin.trim().toUpperCase(),
           staffPin: cleanPin,
           takeOrderPin: cleanTakeOrderPin,
+          defaultView: outletDefaultView,
+          permissions: normalizeOutletPermissions(outletPermissions, editingOutlet.id, outletDefaultView),
           logo: outletLogo,
           logoWhite: outletLogo,
           isActive: outletIsActive
@@ -536,6 +548,8 @@ export default function MasterDashboard({
           gstin: outletGstin.trim().toUpperCase(),
           staffPin: cleanPin,
           takeOrderPin: cleanTakeOrderPin,
+          defaultView: outletDefaultView,
+          permissions: normalizeOutletPermissions(outletPermissions, '', outletDefaultView),
           logo: outletLogo
         });
         if (starterMenuSourceId) {
@@ -1041,8 +1055,8 @@ export default function MasterDashboard({
                       <div className="master-outlet-meta-bar">
                         <span>{outlet.tagline || 'Fresh Kitchen'}</span>
                         <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-                          <span className="master-outlet-pin-chip">Cafe PIN: {outlet.staffPin}</span>
-                          <span className="master-outlet-pin-chip">POS PIN: {outlet.takeOrderPin || DEFAULT_TAKE_ORDER_PIN}</span>
+                          <span className="master-outlet-pin-chip">Admin PIN: {outlet.staffPin}</span>
+                          <span className="master-outlet-pin-chip">Cashier PIN: {outlet.takeOrderPin || DEFAULT_TAKE_ORDER_PIN}</span>
                         </div>
                       </div>
 
@@ -1422,13 +1436,13 @@ export default function MasterDashboard({
 
               <div className="mm-form-grid-two">
                 <div className="mm-field">
-                  <label className="mm-field-label" htmlFor="master-outlet-pin-input">Cafe View PIN *</label>
+                  <label className="mm-field-label" htmlFor="master-outlet-pin-input">Admin PIN *</label>
                   <input
                     id="master-outlet-pin-input"
                     type="text"
                     inputMode="numeric"
                     className="mm-input"
-                    placeholder="Kitchen/Admin (e.g. 2468)"
+                    placeholder="Admin All Access (e.g. 7022)"
                     value={outletPin}
                     onChange={(e) => setOutletPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
                     required
@@ -1436,17 +1450,145 @@ export default function MasterDashboard({
                 </div>
 
                 <div className="mm-field">
-                  <label className="mm-field-label" htmlFor="master-outlet-takeorder-pin-input">Take Order PIN *</label>
+                  <label className="mm-field-label" htmlFor="master-outlet-takeorder-pin-input">Cashier PIN *</label>
                   <input
                     id="master-outlet-takeorder-pin-input"
                     type="text"
                     inputMode="numeric"
                     className="mm-input"
-                    placeholder="Counter POS (e.g. 3752)"
+                    placeholder="Cashier Access (e.g. 570022)"
                     value={outletTakeOrderPin}
                     onChange={(e) => setOutletTakeOrderPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
                     required
                   />
+                </div>
+              </div>
+
+              <div className="master-permissions-box" id="master-outlet-permissions-box">
+                <div className="master-permissions-head">
+                  <div>
+                    <span className="mm-field-label" style={{ display: 'block' }}>Company Role Permissions</span>
+                    <span className="master-permissions-sub">
+                      Control what Cashier PIN vs Admin PIN can open for this outlet
+                    </span>
+                  </div>
+                  <select
+                    id="master-outlet-default-view-select"
+                    className="mm-input master-default-view-select"
+                    value={outletDefaultView}
+                    onChange={(e) => {
+                      const nextView = e.target.value === 'pos' ? 'pos' : 'customer';
+                      setOutletDefaultView(nextView);
+                      if (!editingOutlet) {
+                        setOutletPermissions(getDefaultOutletPermissions('', nextView));
+                      }
+                    }}
+                    aria-label="Default Opening Screen"
+                  >
+                    <option value="pos">Default: Counter POS (No QR)</option>
+                    <option value="customer">Default: Customer QR Menu</option>
+                  </select>
+                </div>
+
+                <div className="master-permissions-presets">
+                  <button
+                    type="button"
+                    className="master-perm-preset-btn"
+                    onClick={() => {
+                      setOutletDefaultView('pos');
+                      setOutletPermissions({
+                        cashier: {
+                          pos: true,
+                          kitchen: true,
+                          desk: false,
+                          reports: false,
+                          statement: false,
+                          'menu-manager': false,
+                          qr: false,
+                          profile: false
+                        },
+                        admin: {
+                          pos: true,
+                          kitchen: true,
+                          desk: true,
+                          reports: true,
+                          statement: true,
+                          'menu-manager': true,
+                          qr: true,
+                          profile: true
+                        }
+                      });
+                    }}
+                  >
+                    Preset: Cashier (POS + Kitchen) / Admin (All)
+                  </button>
+                  <button
+                    type="button"
+                    className="master-perm-preset-btn"
+                    onClick={() =>
+                      setOutletPermissions((prev) => ({
+                        ...prev,
+                        admin: {
+                          pos: true,
+                          kitchen: true,
+                          desk: true,
+                          reports: true,
+                          statement: true,
+                          'menu-manager': true,
+                          qr: true,
+                          profile: true
+                        }
+                      }))
+                    }
+                  >
+                    Admin: Allow All
+                  </button>
+                </div>
+
+                <div className="master-permissions-table">
+                  <div className="master-perm-row master-perm-header-row">
+                    <span>Screen / Module</span>
+                    <span>Cashier PIN</span>
+                    <span>Admin PIN</span>
+                  </div>
+                  {OUTLET_PERMISSION_VIEWS.map(({ key, label, description }) => (
+                    <div key={key} className="master-perm-row">
+                      <div className="master-perm-label-col">
+                        <strong>{label}</strong>
+                        <span>{description}</span>
+                      </div>
+                      <label className="master-perm-check-cell">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(outletPermissions?.cashier?.[key])}
+                          onChange={(e) =>
+                            setOutletPermissions((prev) => ({
+                              ...prev,
+                              cashier: {
+                                ...prev.cashier,
+                                [key]: e.target.checked
+                              }
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="master-perm-check-cell">
+                        <input
+                          type="checkbox"
+                          checked={outletPermissions?.admin?.[key] !== false}
+                          onChange={(e) =>
+                            setOutletPermissions((prev) => ({
+                              ...prev,
+                              admin: {
+                                ...prev.admin,
+                                [key]: e.target.checked
+                              }
+                            }))
+                          }
+                        />
+                      </label>
+                    </div>
+                  ))}
                 </div>
               </div>
 

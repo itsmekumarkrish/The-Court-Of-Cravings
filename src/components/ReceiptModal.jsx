@@ -4,7 +4,10 @@ import { X, Bluetooth, CheckCircle2, AlertCircle, Loader2, Banknote, Smartphone 
 import {
   printViaWebSerial,
   printViaWebBluetooth,
-  isPersistentBleConnected
+  printViaWindowsUsb,
+  isPersistentBleConnected,
+  isWindowsDesktopApp,
+  getTransparentPrintLogoDataUrl
 } from '../services/thermalPrinterService';
 import { updateOrderPaymentMethod } from '../services/orderService';
 
@@ -27,6 +30,21 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
   const [btSuccess, setBtSuccess] = useState(false);
   const [isPrintingBt, setIsPrintingBt] = useState(false);
   const [paymentOverride, setPaymentOverride] = useState(null);
+  const rawReceiptLogo = restaurant?.logo || restaurant?.logoWhite || '';
+  const [transparentLogoUrl, setTransparentLogoUrl] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    if (!rawReceiptLogo) return () => { active = false; };
+    getTransparentPrintLogoDataUrl(rawReceiptLogo).then((cleanUrl) => {
+      if (active && cleanUrl) {
+        setTransparentLogoUrl(cleanUrl);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [rawReceiptLogo]);
 
   useEffect(() => {
     if (!order) return;
@@ -67,9 +85,18 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
     setIsPrintingBt(true);
 
     try {
+      const winApp = isWindowsDesktopApp();
       let resultMsg = 'Receipt printed to Seznik Veer!';
-      // Use Web Bluetooth on Android or whenever Auto-Print BLE is connected; reserve Web Serial for Desktop
-      if (!isPersistentBleConnected() && !isAndroid && navigator.serial) {
+      // Inside Windows Desktop App (without persistent BLE), print directly via Windows USB Spooler (Helett H80I Auto-Cut)
+      if (winApp && !isPersistentBleConnected()) {
+        const winResult = await printViaWindowsUsb(orderWithPayment, restaurant, (status) => {
+          setBtStatus(status);
+        });
+        if (typeof winResult === 'string') {
+          resultMsg = winResult;
+        }
+      } else if (!isPersistentBleConnected() && !isAndroid && navigator.serial) {
+        // Use Web Bluetooth on Android or whenever Auto-Print BLE is connected; reserve Web Serial for Desktop
         await printViaWebSerial(orderWithPayment, restaurant, (status) => {
           setBtStatus(status);
         });
@@ -114,20 +141,46 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
           >
             <X size={16} />
           </button>
-          <h2 className="receipt-cafe-title">{(restaurant?.name || 'THE COURT OF CRAVINGS').toUpperCase()}</h2>
-          {branchName && (
-            <p className="receipt-cafe-meta">
-              {branchName}
-            </p>
+          {restaurant?.printerHeaderImage || restaurant?.id === 'mysuru-express' ? (
+            <div className="pos-printer-header-banner-wrap">
+              <img
+                src={restaurant?.printerHeaderImage || '/mysuru-express-printer-header.png'}
+                alt={`${restaurant?.name || 'Mysuru Express'} Header`}
+                className="pos-printer-header-banner"
+              />
+            </div>
+          ) : (
+            <div className="pos-bill-brand-head" style={{ marginBottom: '0.35rem' }}>
+              {rawReceiptLogo && (
+                <img
+                  src={transparentLogoUrl || rawReceiptLogo}
+                  alt={restaurant?.name || 'Restaurant Logo'}
+                  className="pos-bill-logo-img"
+                />
+              )}
+              <div className="pos-bill-brand-text">
+                <h2 className="receipt-cafe-title">{(restaurant?.name || 'THE COURT OF CRAVINGS').toUpperCase()}</h2>
+                <span className="receipt-veg-tag" style={{ margin: '0.15rem 0' }}>
+                  🌿 {(restaurant?.tagline || '100% PURE VEGETARIAN').toUpperCase()}
+                </span>
+                {branchName && (!restaurant?.address || !restaurant.address.toLowerCase().includes(branchName.toLowerCase())) && (
+                  <p className="receipt-cafe-meta">
+                    {branchName}
+                  </p>
+                )}
+                {restaurant?.address && (
+                  <p className="receipt-cafe-meta" style={{ fontSize: '0.73rem' }}>
+                    {restaurant.address}
+                  </p>
+                )}
+              </div>
+            </div>
           )}
-          {(restaurant?.address || restaurant?.phone || restaurant?.gstin) && (
+          {restaurant?.gstin && (
             <p className="receipt-cafe-meta" style={{ fontSize: '0.72rem' }}>
-              {[restaurant?.address, restaurant?.phone ? `Ph: ${restaurant.phone}` : '', restaurant?.gstin ? `GSTIN: ${restaurant.gstin}` : '']
-                .filter(Boolean)
-                .join(' • ')}
+              GSTIN: {restaurant.gstin}
             </p>
           )}
-          <span className="receipt-veg-tag">🌿 {(restaurant?.tagline || '100% PURE VEGETARIAN').toUpperCase()}</span>
         </div>
 
         {/* Metadata Grid */}
@@ -218,10 +271,6 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
             <span style={{ color: '#78716C' }}>Subtotal</span>
             <strong>₹{order.totalAmount}</strong>
           </div>
-          <div className="receipt-total-row">
-            <span style={{ color: '#78716C' }}>Taxes & Pure Veg Surcharge</span>
-            <span style={{ color: '#15803D', fontWeight: '700' }}>Included</span>
-          </div>
           <div className="receipt-total-row grand">
             <span>Total Bill Amount</span>
             <span style={{ color: 'var(--color-espresso)' }}>₹{order.totalAmount}</span>
@@ -250,17 +299,17 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
 
         {/* Actions Footer */}
         <div className="receipt-actions-footer no-print">
-          {/* Direct Bluetooth Print for Seznik Veer & Portable Thermal */}
+          {/* Direct Thermal Print: Windows USB (Helett 80mm / POS-80), Web Serial, or Bluetooth */}
           <button 
             onClick={handleBluetoothPrint}
             disabled={isPrintingBt}
             className="reports-action-btn bluetooth"
             style={{ flex: 1, justifyContent: 'center' }}
             id="bluetooth-print-receipt-btn"
-            title="Print directly to Seznik Veer via Bluetooth"
+            title={isWindowsDesktopApp() ? 'Print directly via Windows USB Printer (Helett H80I) or Bluetooth' : 'Print directly to Seznik Veer via Bluetooth'}
           >
             {isPrintingBt ? <Loader2 size={14} className="spin-slow" /> : <Bluetooth size={14} />}
-            <span>{isPrintingBt ? 'Printing...' : 'Bluetooth Print'}</span>
+            <span>{isPrintingBt ? 'Printing...' : isWindowsDesktopApp() ? 'USB / Thermal Print' : 'Bluetooth Print'}</span>
           </button>
 
           <button 

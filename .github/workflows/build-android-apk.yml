@@ -1,4 +1,4 @@
-name: Build Myfoodcart & Talab Cafe Android APKs
+name: Build Myfoodcart, Talab Cafe & Mysuru Express Android APKs
 
 on:
   workflow_dispatch:
@@ -31,9 +31,9 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APKs (Myfoodcart + Talab Cafe Suite)
+      - name: Build Debug APKs (Myfoodcart + Talab Cafe + Mysuru Express)
         working-directory: android-app
-        run: gradle assembleMyfoodcartDebug assembleTalabCafeDebug assembleTalabCafeKitchenDebug assembleTalabCafePosDebug --no-daemon
+        run: gradle assembleMyfoodcartDebug assembleTalabCafeDebug assembleTalabCafeKitchenDebug assembleTalabCafePosDebug assembleMysuruExpressDebug assembleMysuruExpressReportsDebug assembleMysuruExpressKitchenDebug assembleMysuruExpressPosDebug --no-daemon
 
       - name: Upload Myfoodcart Master APK
         uses: actions/upload-artifact@v4
@@ -58,3 +58,27 @@ jobs:
         with:
           name: talab-cafe-pos-android-debug-apk
           path: android-app/app/build/outputs/apk/talabCafePos/debug/*.apk
+
+      - name: Upload Mysuru Express Menu APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mysuru-express-android-debug-apk
+          path: android-app/app/build/outputs/apk/mysuruExpress/debug/*.apk
+
+      - name: Upload Mysuru Express Reports APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mysuru-express-reports-android-debug-apk
+          path: android-app/app/build/outputs/apk/mysuruExpressReports/debug/*.apk
+
+      - name: Upload Mysuru Express Kitchen APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mysuru-express-kitchen-android-debug-apk
+          path: android-app/app/build/outputs/apk/mysuruExpressKitchen/debug/*.apk
+
+      - name: Upload Mysuru Express POS APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mysuru-express-pos-android-debug-apk
+          path: android-app/app/build/outputs/apk/mysuruExpressPos/debug/*.apk

@@ -32,6 +32,8 @@ function formatTimeAgo(dateStr) {
 export default function RestaurantDashboard({ 
   currentRestaurantId = 'court-diyanvi',
   onBackToMenu,
+  backButtonLabel = 'Menu',
+  backButtonTitle = 'Return to Customer Menu',
   onOpenReports,
   soundEnabled = true,
   selectedVoice = 'female-warm',
@@ -50,17 +52,29 @@ export default function RestaurantDashboard({
   const [lastSyncTime, setLastSyncTime] = useState('Just now');
   const [syncStatus, setSyncStatus] = useState(() => getSyncStatus());
   const [receiptOrder, setReceiptOrder] = useState(null);
+  const dashboardWrapRef = useRef(null);
   const [columnCount, setColumnCount] = useState(() =>
     typeof window !== 'undefined' ? getColumnCount(window.innerWidth) : 3
   );
 
   useEffect(() => {
-    const handleResize = () => {
-      const next = getColumnCount(window.innerWidth);
+    const updateCols = () => {
+      const measuredWidth = dashboardWrapRef.current?.clientWidth || window.innerWidth;
+      const next = getColumnCount(measuredWidth);
       setColumnCount(prev => (prev === next ? prev : next));
     };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+
+    updateCols();
+    let observer = null;
+    if (typeof ResizeObserver !== 'undefined' && dashboardWrapRef.current) {
+      observer = new ResizeObserver(updateCols);
+      observer.observe(dashboardWrapRef.current);
+    }
+    window.addEventListener('resize', updateCols);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateCols);
+    };
   }, []);
 
   const knownOrderIdsRef = useRef(new Set(orders.map(o => o.id)));
@@ -222,7 +236,9 @@ export default function RestaurantDashboard({
       const unseenOrders = regularOrders.filter(o => !knownOrderIdsRef.current.has(o.id));
       if (unseenOrders.length > 0) {
         unseenOrders.forEach(o => knownOrderIdsRef.current.add(o.id));
-        const newKitchenOrders = unseenOrders.filter(o => o.status === 'new' && !o.dismissedFromKitchen);
+        const newKitchenOrders = unseenOrders.filter(
+          o => (o.status === 'new' || (o.orderSource === 'cafe-pos' && o.status === 'preparing')) && !o.dismissedFromKitchen
+        );
 
         if (soundEnabledRef.current && newKitchenOrders.length > 0) {
           const newest = [...newKitchenOrders].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0];
@@ -314,7 +330,7 @@ export default function RestaurantDashboard({
 
 
   return (
-    <div className="dashboard-mobile-wrap">
+    <div ref={dashboardWrapRef} className="dashboard-mobile-wrap">
       {/* Top Bar */}
       <div className="dash-top-bar">
         <div style={{ minWidth: 0 }}>
@@ -353,16 +369,18 @@ export default function RestaurantDashboard({
               </button>
             )}
 
-            {/* 3. Back to Menu */}
-            <button 
-              onClick={onBackToMenu}
-              className="dash-sync-btn dash-menu-btn"
-              title="Return to Customer Menu"
-              id="dash-menu-btn"
-            >
-              <ArrowLeft size={13} />
-              <span>Menu</span>
-            </button>
+            {/* 3. Back Navigation (Counter POS or Customer Menu) */}
+            {onBackToMenu && (
+              <button 
+                onClick={onBackToMenu}
+                className="dash-sync-btn dash-menu-btn"
+                title={backButtonTitle}
+                id="dash-menu-btn"
+              >
+                <ArrowLeft size={13} />
+                <span>{backButtonLabel}</span>
+              </button>
+            )}
           </div>
 
           {/* Action Group 2: Audio & Voice Alerts */}
@@ -538,7 +556,8 @@ export default function RestaurantDashboard({
           {masonryColumns.map((colItems, colIdx) => (
             <div key={colIdx} className="orders-masonry-col">
               {colItems.map(({ order, index }) => {
-                const isTopOrder = index === 0 && order.status === 'new';
+                const isTopOrder = index === 0 && order.status !== 'completed';
+                const isCounterPaidOrder = order.orderSource === 'cafe-pos' && (order.paymentMethod === 'upi' || order.paymentMethod === 'cash');
 
                 return (
                   <div 
@@ -562,7 +581,7 @@ export default function RestaurantDashboard({
                         </span>
                         <span className={`ticket-status-tag ${order.status}`}>
                           {order.status === 'new' && 'NEW'}
-                          {order.status === 'preparing' && 'COOKING'}
+                          {order.status === 'preparing' && (isCounterPaidOrder ? 'CONFIRMED' : 'COOKING')}
                           {order.status === 'ready' && 'READY'}
                           {order.status === 'completed' && 'COMPLETED'}
                         </span>
@@ -581,7 +600,14 @@ export default function RestaurantDashboard({
 
                     {/* Action Button, Bill Button & Total */}
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #E7E2DC', paddingTop: '0.5rem', marginTop: '0.25rem', gap: '0.5rem' }}>
-                      <strong style={{ fontSize: '0.95rem' }}>{restaurant.currency}{order.totalAmount}</strong>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: '0.95rem' }}>{restaurant.currency}{order.totalAmount}</strong>
+                        {isCounterPaidOrder && (
+                          <span className={`ticket-paid-readonly ${order.paymentMethod}`}>
+                            {order.paymentMethod === 'upi' ? 'Paid - Online' : 'Paid - Cash'}
+                          </span>
+                        )}
+                      </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
                         <button 
@@ -638,8 +664,8 @@ export default function RestaurantDashboard({
                       </div>
                     </div>
 
-                    {/* Cash / UPI Payment Marking (Appears right after Mark Delivered -> completed) */}
-                    {order.status === 'completed' && (
+                    {/* Cash / UPI Payment Marking (Only for unpaid / QR orders, not already-paid Counter POS orders) */}
+                    {order.status === 'completed' && !isCounterPaidOrder && (
                       <div className={`ticket-payment-row ${order.paymentMethod ? 'recorded' : 'pending'}`}>
                         <span className="ticket-payment-label">
                           {order.paymentMethod === 'cash' && 'Paid: Cash'}

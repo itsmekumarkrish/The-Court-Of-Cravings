@@ -27,6 +27,9 @@ android-app/.gradle
 android-app/build
 android-app/app/build
 android-app/local.properties
+windows-app/node_modules
+windows-app/dist
+windows-app/.builder-*.json
 *.iml
 *.pdf
 The COURT OF CRAVINGS*.png

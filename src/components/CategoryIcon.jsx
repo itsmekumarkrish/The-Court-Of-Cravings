@@ -2,10 +2,12 @@ import React from 'react';
 import {
   Building2,
   Cake,
+  Candy,
   Citrus,
   Coffee,
   Cookie,
   CupSoda,
+  Droplets,
   Flame,
   GlassWater,
   Hamburger,
@@ -13,18 +15,30 @@ import {
   LayoutGrid,
   Martini,
   Milk,
+  Package,
   Pizza,
   Salad,
   Sandwich,
   Soup,
   Star,
+  Sunrise,
   Utensils,
-  UtensilsCrossed
+  UtensilsCrossed,
+  Wheat
 } from 'lucide-react';
 
 const KEY_TO_ICON = {
   all: LayoutGrid,
   hotel: Building2,
+  breakfast: Sunrise,
+  dosa: Utensils,
+  rice: Wheat,
+  meals: Wheat,
+  combo: Package,
+  sweets: Candy,
+  chinese: Flame,
+  water: Droplets,
+  snacks: Cookie,
   coffee: Coffee,
   beverage: CupSoda,
   drink: CupSoda,
@@ -79,13 +93,20 @@ function resolveCategoryIconKey(category = '', icon = '') {
   const cat = String(category || '').trim().toUpperCase();
   if (cat === 'ALL') return 'all';
 
-  if (cat.includes('TEA') || cat.includes('COFFEE')) return 'coffee';
+  if (cat.includes('TEA') || cat.includes('COFFEE') || cat.includes('BEVERAGE')) return 'coffee';
+  if (cat.includes('BREAKFAST')) return 'breakfast';
+  if (cat.includes('DOSA')) return 'dosa';
+  if (cat.includes('RICE') || cat.includes('MEAL') || cat.includes('LUNCH')) return 'rice';
+  if (cat.includes('COMBO')) return 'combo';
+  if (cat.includes('SWEET') || cat.includes('HALWA') || cat.includes('JAMUN')) return 'sweets';
+  if (cat.includes('CHINESE') || cat.includes('MANCHURIAN')) return 'chinese';
+  if (cat.includes('WATER')) return 'water';
   if (cat.includes('BURGER')) return 'burger';
   if (cat.includes('SANDWICH')) return 'sandwich';
   if (cat.includes('FRIES') || cat.includes('FRY')) return 'fries';
   if (cat.includes('MOMO')) return 'momo';
   if (cat.includes('MAGGI') || cat.includes('NOODLE') || cat.includes('SOUP')) return 'noodles';
-  if (cat.includes('CHAAT')) return 'chaat';
+  if (cat.includes('CHAAT') || cat.includes('CHAT') || cat.includes('SNACK')) return 'chaat';
   if (cat.includes('MOJITO') || cat.includes('COCKTAIL')) return 'mojito';
   if (cat.includes('SODA')) return 'soda';
   if (cat.includes('JUICE')) return 'juice';

@@ -1,0 +1,63 @@
+{
+  "name": "mysuru-express-windows-apps",
+  "productName": "Mysuru Express Cashier",
+  "version": "1.0.0",
+  "description": "Mysuru Express Windows Desktop Apps (Cashier POS+Kitchen & Owner Admin)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:cashier": "node build-flavors.js cashier",
+    "build:owner": "node build-flavors.js owner",
+    "build:all": "node build-flavors.js all",
+    "build:win": "node build-flavors.js all"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.myfoodcart.mysuruexpress.cashier",
+    "productName": "Mysuru Express Cashier",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "flavor.json",
+      "app-flavors.json",
+      "build/icon.png",
+      "build/icon.ico"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Mysuru Express Cashier",
+      "artifactName": "Mysuru-Express-Cashier-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "Mysuru-Express-Cashier-Portable-${version}.exe"
+    }
+  }
+}

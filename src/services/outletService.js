@@ -15,6 +15,68 @@ export const DEFAULT_COMPANY_CONFIG = {
 
 export const DEFAULT_TAKE_ORDER_PIN = '3752';
 
+export const OUTLET_PERMISSION_VIEWS = [
+  { key: 'pos', label: 'Counter POS', description: 'Take Order & Billing screen' },
+  { key: 'kitchen', label: 'Kitchen View', description: 'Standalone Live Kitchen Order Feed' },
+  { key: 'desk', label: 'Counter Desk', description: 'Split POS + Kitchen screen' },
+  { key: 'reports', label: 'Reports', description: 'Sales, Cash & Online audit' },
+  { key: 'statement', label: 'Statement', description: 'Day-by-day settlement table' },
+  { key: 'menu-manager', label: 'Menu Manager', description: 'Add, edit, price & stock dishes' },
+  { key: 'qr', label: 'QR Stand', description: 'Table & counter QR code cards' },
+  { key: 'profile', label: 'Profile & PINs', description: 'Outlet info, logo & PIN settings' }
+];
+
+export function getDefaultOutletPermissions(outletId = '', defaultView = 'customer') {
+  const isPosOutlet = outletId === 'mysuru-express' || defaultView === 'pos';
+  return {
+    cashier: {
+      pos: true,
+      kitchen: isPosOutlet,
+      desk: !isPosOutlet,
+      reports: false,
+      statement: false,
+      'menu-manager': false,
+      qr: false,
+      profile: false
+    },
+    admin: {
+      pos: true,
+      kitchen: true,
+      desk: true,
+      reports: true,
+      statement: true,
+      'menu-manager': true,
+      qr: true,
+      profile: true
+    }
+  };
+}
+
+export function normalizeOutletPermissions(rawPermissions, outletId = '', defaultView = 'customer') {
+  const defaults = getDefaultOutletPermissions(outletId, defaultView);
+  const src = rawPermissions && typeof rawPermissions === 'object' ? rawPermissions : {};
+  const rawCashier = src.cashier && typeof src.cashier === 'object' ? src.cashier : {};
+  const rawAdmin = src.admin && typeof src.admin === 'object' ? src.admin : {};
+
+  const cashier = {};
+  const admin = {};
+  OUTLET_PERMISSION_VIEWS.forEach(({ key }) => {
+    cashier[key] = rawCashier[key] !== undefined ? Boolean(rawCashier[key]) : Boolean(defaults.cashier[key]);
+    admin[key] = rawAdmin[key] !== undefined ? Boolean(rawAdmin[key]) : Boolean(defaults.admin[key]);
+  });
+
+  return { cashier, admin };
+}
+
+export function canRoleAccessView(outlet, role, view) {
+  if (!view || view === 'customer') return true;
+  if (role === 'master') return true;
+  if (!outlet || (role !== 'admin' && role !== 'cashier')) return false;
+  const defaultView = outlet.defaultView === 'pos' || outlet.id === 'mysuru-express' ? 'pos' : 'customer';
+  const perms = normalizeOutletPermissions(outlet.permissions, outlet.id, defaultView);
+  return Boolean(perms[role]?.[view]);
+}
+
 export const PRIMARY_OUTLET = {
   id: 'court-diyanvi',
   name: 'The Court Of Cravings',
@@ -29,6 +91,8 @@ export const PRIMARY_OUTLET = {
   logoWhite: '/logo-white.png',
   staffPin: '37004677',
   takeOrderPin: '2020',
+  defaultView: 'customer',
+  permissions: getDefaultOutletPermissions('court-diyanvi', 'customer'),
   hasCocHd: true,
   isPrimary: true,
   isActive: true
@@ -58,22 +122,31 @@ function normalizeCompanyConfig(raw) {
 
 function normalizeOutletsMap(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
+  const primaryRaw = src[PRIMARY_OUTLET.id] || {};
+  const primaryDefaultView = primaryRaw.defaultView === 'pos' ? 'pos' : 'customer';
   const list = [
     {
       ...PRIMARY_OUTLET,
-      ...(src[PRIMARY_OUTLET.id] || {}),
+      ...primaryRaw,
       id: PRIMARY_OUTLET.id,
-      takeOrderPin: src[PRIMARY_OUTLET.id]?.takeOrderPin || PRIMARY_OUTLET.takeOrderPin,
+      takeOrderPin: primaryRaw.takeOrderPin || PRIMARY_OUTLET.takeOrderPin,
+      defaultView: primaryDefaultView,
+      permissions: normalizeOutletPermissions(primaryRaw.permissions, PRIMARY_OUTLET.id, primaryDefaultView),
       hasCocHd: true,
       isPrimary: true,
-      isActive: src[PRIMARY_OUTLET.id]?.isActive !== false
+      isActive: primaryRaw.isActive !== false
     }
   ];
 
   Object.entries(src).forEach(([key, val]) => {
     if (key === PRIMARY_OUTLET.id || !val || typeof val !== 'object') return;
+    const outletId = val.id || key;
+    const resolvedDefaultView =
+      val.defaultView === 'pos' || outletId === 'mysuru-express' || key === 'mysuru-express'
+        ? 'pos'
+        : 'customer';
     list.push({
-      id: val.id || key,
+      id: outletId,
       name: String(val.name || 'Unnamed Outlet').trim(),
       shortName: String(val.shortName || val.name || 'Outlet').trim(),
       tagline: String(val.tagline || '100% Pure Veg').trim(),
@@ -82,13 +155,23 @@ function normalizeOutletsMap(raw) {
       address: String(val.address || '').trim(),
       gstin: String(val.gstin || '').trim(),
       currency: val.currency || '₹',
-      logo: val.logo || '',
-      logoWhite: val.logoWhite || val.logo || '',
+      logo: val.logo || ((outletId === 'mysuru-express' || key === 'mysuru-express') ? '/mysuru-express-logo.png' : ''),
+      logoWhite:
+        (outletId === 'mysuru-express' || key === 'mysuru-express') && (!val.logoWhite || val.logoWhite === '/mysuru-express-logo.png')
+          ? '/mysuru-express-logo-white.png'
+          : (val.logoWhite || val.logo || ''),
+      printerHeaderImage:
+        val.printerHeaderImage ||
+        (outletId === 'mysuru-express' || key === 'mysuru-express'
+          ? '/mysuru-express-printer-header.png'
+          : ''),
       staffPin: String(val.staffPin || '1234').trim(),
       takeOrderPin: String(val.takeOrderPin || DEFAULT_TAKE_ORDER_PIN).trim(),
       hasCocHd: false,
       isPrimary: false,
       isActive: val.isActive !== false,
+      defaultView: resolvedDefaultView,
+      permissions: normalizeOutletPermissions(val.permissions, outletId, resolvedDefaultView),
       createdAt: val.createdAt || ''
     });
   });
@@ -123,6 +206,16 @@ export function getOutlets({ includeInactive = true } = {}) {
 export function getOutletById(outletId) {
   const all = getOutlets({ includeInactive: true });
   return all.find(o => o.id === outletId) || all[0] || PRIMARY_OUTLET;
+}
+
+export function getDefaultOutletView(outletId) {
+  if (!outletId) return 'customer';
+  const all = getOutlets({ includeInactive: true });
+  const matched = all.find(o => o.id === outletId);
+  if (matched?.defaultView === 'pos' || outletId === 'mysuru-express') {
+    return 'pos';
+  }
+  return 'customer';
 }
 
 function broadcastOutletUpdate(type) {
@@ -268,6 +361,8 @@ export async function createOutlet({
   gstin = '',
   staffPin = '1234',
   takeOrderPin = DEFAULT_TAKE_ORDER_PIN,
+  defaultView = 'customer',
+  permissions = null,
   logo = '',
   currency = '₹'
 }) {
@@ -275,10 +370,11 @@ export async function createOutlet({
   const cleanPin = String(staffPin || '').replace(/\D/g, '');
   const cleanTakeOrderPin = String(takeOrderPin || DEFAULT_TAKE_ORDER_PIN).replace(/\D/g, '');
   if (!cleanName) throw new Error('Please enter the new outlet name.');
-  if (cleanPin.length < 4) throw new Error('Cafe View PIN must be at least 4 digits.');
-  if (cleanTakeOrderPin.length < 4) throw new Error('Take Order PIN must be at least 4 digits.');
+  if (cleanPin.length < 4) throw new Error('Admin PIN must be at least 4 digits.');
+  if (cleanTakeOrderPin.length < 4) throw new Error('Cashier PIN must be at least 4 digits.');
 
   const id = slugifyOutletId(cleanName);
+  const resolvedDefaultView = defaultView === 'pos' ? 'pos' : 'customer';
   const newOutlet = {
     id,
     name: cleanName,
@@ -293,6 +389,8 @@ export async function createOutlet({
     logoWhite: logo || '',
     staffPin: cleanPin,
     takeOrderPin: cleanTakeOrderPin,
+    defaultView: resolvedDefaultView,
+    permissions: normalizeOutletPermissions(permissions, id, resolvedDefaultView),
     hasCocHd: false,
     isPrimary: false,
     isActive: true,
@@ -319,8 +417,17 @@ export async function updateOutlet(outletId, patch) {
   const cleanTakeOrderPin = patch.takeOrderPin !== undefined
     ? String(patch.takeOrderPin).replace(/\D/g, '')
     : (existing.takeOrderPin || DEFAULT_TAKE_ORDER_PIN);
-  if (cleanPin.length < 4) throw new Error('Cafe View PIN must be at least 4 digits.');
-  if (cleanTakeOrderPin.length < 4) throw new Error('Take Order PIN must be at least 4 digits.');
+  if (cleanPin.length < 4) throw new Error('Admin PIN must be at least 4 digits.');
+  if (cleanTakeOrderPin.length < 4) throw new Error('Cashier PIN must be at least 4 digits.');
+
+  const resolvedDefaultView = patch.defaultView !== undefined
+    ? (patch.defaultView === 'pos' ? 'pos' : 'customer')
+    : (existing.defaultView === 'pos' || outletId === 'mysuru-express' ? 'pos' : 'customer');
+  const resolvedPermissions = normalizeOutletPermissions(
+    patch.permissions !== undefined ? patch.permissions : existing.permissions,
+    outletId,
+    resolvedDefaultView
+  );
 
   const updated = {
     ...existing,
@@ -333,6 +440,8 @@ export async function updateOutlet(outletId, patch) {
     gstin: patch.gstin !== undefined ? String(patch.gstin || '').trim().toUpperCase() : (existing.gstin || ''),
     staffPin: cleanPin,
     takeOrderPin: cleanTakeOrderPin,
+    defaultView: resolvedDefaultView,
+    permissions: resolvedPermissions,
     hasCocHd: outletId === PRIMARY_OUTLET.id,
     isPrimary: outletId === PRIMARY_OUTLET.id,
     updatedAt: new Date().toISOString()

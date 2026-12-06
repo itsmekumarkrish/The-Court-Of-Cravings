@@ -23,15 +23,22 @@ import {
   getCompanyConfig,
   getOutlets,
   getOutletById,
+  getDefaultOutletView,
+  canRoleAccessView,
   subscribeToCompanyAndOutlets
 } from './services/outletService';
 import {
   ChefHat, QrCode, Smartphone, Lock, BarChart3, FileText, UtensilsCrossed,
-  Menu, X, RefreshCw, ChevronRight, Building2,
-  Volume2, VolumeX, Bell, Mic, Printer, Bluetooth, ChevronDown, Download, Store
+  Menu, X, RefreshCw, ChevronRight, Building2, ShoppingBag, Columns2,
+  Volume2, VolumeX, Bell, Mic, Printer, Bluetooth, ChevronDown, Store
 } from 'lucide-react';
-import { usePwaInstall } from './hooks/usePwaInstall';
 import { syncAppAndCloudData } from './utils/appSync';
+
+const setDocumentTitle = (title) => {
+  if (typeof document !== 'undefined') {
+    document.title = title;
+  }
+};
 
 const AUTH_STORAGE_KEY = 'coc_cafe_authenticated_v1';
 const MASTER_AUTH_STORAGE_KEY = 'coc_master_authenticated_v1';
@@ -68,6 +75,7 @@ const isMasterHubHost = () => {
 
 const isStaffRouteTarget = (viewParam, path) => Boolean(
   viewParam === 'pos' || viewParam === 'counter' || viewParam === 'billing' || path.includes('/pos') ||
+  viewParam === 'desk' || viewParam === 'split' || path.includes('/desk') ||
   viewParam === 'kitchen' || viewParam === 'dashboard' || path.includes('/kitchen') || path.includes('/admin') ||
   viewParam === 'menu-manager' || path.includes('/menu-manager') ||
   viewParam === 'statement' || path.includes('/statement') ||
@@ -122,6 +130,18 @@ const getRequestedOutletIdFromUrl = () => {
   return PRIMARY_OUTLET.id;
 };
 
+const resolveInitialViewParam = () => {
+  if (typeof window === 'undefined') return '';
+  const params = new URLSearchParams(window.location.search);
+  const explicitView = params.get('view') || params.get('mode');
+  if (explicitView) return explicitView;
+  if (isMasterRouteTarget()) return '';
+  const path = window.location.pathname.toLowerCase();
+  if (isStaffRouteTarget('', path)) return '';
+  const outletId = getRequestedOutletIdFromUrl();
+  return getDefaultOutletView(outletId) === 'pos' ? 'pos' : '';
+};
+
 const createMonogramFavicon = (name = 'MC') => {
   const letters = String(name || 'MC').slice(0, 2).toUpperCase();
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#231E1B"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#D4B886" font-family="sans-serif" font-size="26" font-weight="800">${letters}</text></svg>`;
@@ -131,11 +151,24 @@ const createMonogramFavicon = (name = 'MC') => {
 const PORTAL_VIEW_META = {
   kitchen: { subtitle: 'Kitchen Dashboard' },
   pos: { subtitle: 'Counter POS • Order Taking & Billing' },
+  desk: { subtitle: 'Counter Desk • Take Order & Kitchen View' },
   reports: { subtitle: 'Sales, Revenue & Orders Audit Report' },
   statement: { subtitle: 'Daily Settlement & Sales Statement' },
   'menu-manager': { subtitle: 'Menu Manager • Items, Pricing & Photos' },
   qr: { subtitle: 'Official QR Code Stand' },
   profile: { subtitle: 'Outlet Profile & Password Settings' }
+};
+
+const resolveViewKeyFromUrl = (viewParam, path, defaultView = 'customer') => {
+  if (viewParam === 'desk' || viewParam === 'split' || path.includes('/desk')) return 'desk';
+  if (viewParam === 'pos' || viewParam === 'counter' || viewParam === 'billing' || path.includes('/pos')) return 'pos';
+  if (viewParam === 'kitchen' || viewParam === 'dashboard' || path.includes('/kitchen') || path.includes('/admin')) return 'kitchen';
+  if (viewParam === 'menu-manager' || path.includes('/menu-manager')) return 'menu-manager';
+  if (viewParam === 'statement' || path.includes('/statement')) return 'statement';
+  if (viewParam === 'reports' || viewParam === 'analytics' || path.includes('/reports')) return 'reports';
+  if (viewParam === 'qr' || path.includes('/qr')) return 'qr';
+  if (viewParam === 'profile' || path.includes('/profile')) return 'profile';
+  return defaultView === 'pos' ? 'pos' : 'customer';
 };
 
 export default function App() {
@@ -155,79 +188,58 @@ export default function App() {
     if (typeof window === 'undefined') return false;
     return isMasterRouteTarget() && sessionStorage.getItem(MASTER_AUTH_STORAGE_KEY) !== 'true';
   });
-  const { canShowInstall, triggerInstall } = usePwaInstall();
   const [isSyncingApp, setIsSyncingApp] = useState(false);
 
   const [activeView, setActiveView] = useState(() => {
     if (typeof window === 'undefined') return 'customer';
-    const params = new URLSearchParams(window.location.search);
-    const viewParam = params.get('view') || params.get('mode');
+    const viewParam = resolveInitialViewParam();
     const path = window.location.pathname.toLowerCase();
-    const isAuth = isOutletAuthStored(getRequestedOutletIdFromUrl());
-    const isPosAuth = isPosAuthStored(getRequestedOutletIdFromUrl());
+    const targetOutletId = getRequestedOutletIdFromUrl();
+    const targetOutlet = getOutletById(targetOutletId);
+    const isMasterAuth = sessionStorage.getItem(MASTER_AUTH_STORAGE_KEY) === 'true';
+    const isAuth = isOutletAuthStored(targetOutletId);
+    const isPosAuth = isPosAuthStored(targetOutletId);
+    const role = isMasterAuth ? 'master' : isAuth ? 'admin' : isPosAuth ? 'cashier' : null;
 
     if (isMasterRouteTarget()) {
       return 'master';
     }
-    if ((viewParam === 'pos' || viewParam === 'counter' || viewParam === 'billing' || path.includes('/pos')) && (isAuth || isPosAuth)) {
-      return 'pos';
+    const requestedView = resolveViewKeyFromUrl(viewParam, path, targetOutlet.defaultView);
+    if (requestedView !== 'customer' && canRoleAccessView(targetOutlet, role, requestedView)) {
+      return requestedView;
     }
-    if ((viewParam === 'kitchen' || viewParam === 'dashboard' || path.includes('/kitchen') || path.includes('/admin')) && isAuth) {
-      return 'kitchen';
-    }
-    if ((viewParam === 'menu-manager' || path.includes('/menu-manager')) && isAuth) {
-      return 'menu-manager';
-    }
-    if ((viewParam === 'statement' || path.includes('/statement')) && isAuth) {
-      return 'statement';
-    }
-    if ((viewParam === 'reports' || viewParam === 'analytics' || path.includes('/reports')) && isAuth) {
-      return 'reports';
-    }
-    if ((viewParam === 'qr' || path.includes('/qr')) && isAuth) {
-      return 'qr';
-    }
-    if ((viewParam === 'profile' || path.includes('/profile')) && isAuth) {
-      return 'profile';
-    }
-    return 'customer';
+    return targetOutlet.defaultView === 'pos' ? 'pos' : 'customer';
   });
 
   const [showAuthModal, setShowAuthModal] = useState(() => {
     if (typeof window === 'undefined') return false;
-    const params = new URLSearchParams(window.location.search);
-    const viewParam = params.get('view') || params.get('mode');
+    if (isMasterRouteTarget()) return false;
+    const viewParam = resolveInitialViewParam();
     const path = window.location.pathname.toLowerCase();
-    const isAuth = isOutletAuthStored(getRequestedOutletIdFromUrl());
-    const isPosAuth = isPosAuthStored(getRequestedOutletIdFromUrl());
-    const isPosTarget = viewParam === 'pos' || viewParam === 'counter' || viewParam === 'billing' || path.includes('/pos');
-    const isCafeTarget = viewParam === 'kitchen' || viewParam === 'dashboard' || 
-                         viewParam === 'reports' || viewParam === 'analytics' ||
-                         viewParam === 'statement' || path.includes('/statement') ||
-                         viewParam === 'menu-manager' || path.includes('/menu-manager') ||
-                         path.includes('/kitchen') || path.includes('/admin') ||
-                         viewParam === 'qr' || path.includes('/qr') || path.includes('/reports') ||
-                         viewParam === 'profile' || path.includes('/profile');
-    return (isPosTarget && !isPosAuth && !isAuth) || (isCafeTarget && !isAuth);
+    const targetOutletId = getRequestedOutletIdFromUrl();
+    const targetOutlet = getOutletById(targetOutletId);
+    const isMasterAuth = sessionStorage.getItem(MASTER_AUTH_STORAGE_KEY) === 'true';
+    const isAuth = isOutletAuthStored(targetOutletId);
+    const isPosAuth = isPosAuthStored(targetOutletId);
+    const role = isMasterAuth ? 'master' : isAuth ? 'admin' : isPosAuth ? 'cashier' : null;
+    const requestedView = resolveViewKeyFromUrl(viewParam, path, targetOutlet.defaultView);
+    return requestedView !== 'customer' && !canRoleAccessView(targetOutlet, role, requestedView);
   });
 
   const [pendingView, setPendingView] = useState(() => {
     if (typeof window === 'undefined') return null;
-    const params = new URLSearchParams(window.location.search);
-    const viewParam = params.get('view') || params.get('mode');
+    if (isMasterRouteTarget()) return null;
+    const viewParam = resolveInitialViewParam();
     const path = window.location.pathname.toLowerCase();
-    const isAuth = isOutletAuthStored(getRequestedOutletIdFromUrl());
-    const isPosAuth = isPosAuthStored(getRequestedOutletIdFromUrl());
-    if (!isAuth && !isPosAuth && (viewParam === 'pos' || viewParam === 'counter' || viewParam === 'billing' || path.includes('/pos'))) {
-      return 'pos';
-    }
-    if (!isAuth) {
-      if (viewParam === 'kitchen' || viewParam === 'dashboard' || path.includes('/kitchen') || path.includes('/admin')) return 'kitchen';
-      if (viewParam === 'menu-manager' || path.includes('/menu-manager')) return 'menu-manager';
-      if (viewParam === 'statement' || path.includes('/statement')) return 'statement';
-      if (viewParam === 'reports' || viewParam === 'analytics' || path.includes('/reports')) return 'reports';
-      if (viewParam === 'qr' || path.includes('/qr')) return 'qr';
-      if (viewParam === 'profile' || path.includes('/profile')) return 'profile';
+    const targetOutletId = getRequestedOutletIdFromUrl();
+    const targetOutlet = getOutletById(targetOutletId);
+    const isMasterAuth = sessionStorage.getItem(MASTER_AUTH_STORAGE_KEY) === 'true';
+    const isAuth = isOutletAuthStored(targetOutletId);
+    const isPosAuth = isPosAuthStored(targetOutletId);
+    const role = isMasterAuth ? 'master' : isAuth ? 'admin' : isPosAuth ? 'cashier' : null;
+    const requestedView = resolveViewKeyFromUrl(viewParam, path, targetOutlet.defaultView);
+    if (requestedView !== 'customer' && !canRoleAccessView(targetOutlet, role, requestedView)) {
+      return requestedView;
     }
     return null;
   });
@@ -241,6 +253,14 @@ export default function App() {
   }, []);
 
   const activeOutlet = outlets.find(o => o.id === currentRestaurantId) || getOutletById(currentRestaurantId);
+  const currentRole = isMasterAuthenticated
+    ? 'master'
+    : isCafeAuthenticated
+      ? 'admin'
+      : isPosAuthenticated
+        ? 'cashier'
+        : null;
+  const canView = (view) => canRoleAccessView(activeOutlet, currentRole, view);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -310,15 +330,15 @@ export default function App() {
       }
     }
     if (isMasterScreen) {
-      document.title = `${companyConfig.companyName} • Master Flow`;
+      setDocumentTitle(`${companyConfig.companyName} • Master Flow`);
       return;
     }
     if (activeView === 'customer') {
-      document.title = `${activeOutlet.name}${activeOutlet.tagline ? ` • ${activeOutlet.tagline}` : ''}`;
+      setDocumentTitle(`${activeOutlet.name}${activeOutlet.tagline ? ` • ${activeOutlet.tagline}` : ''}`);
       return;
     }
     const meta = PORTAL_VIEW_META[activeView];
-    document.title = `${activeOutlet.name} | ${meta ? meta.subtitle : 'Menu'}`;
+    setDocumentTitle(`${activeOutlet.name} | ${meta ? meta.subtitle : 'Menu'}`);
   }, [activeView, activeOutlet.id, activeOutlet.name, activeOutlet.tagline, activeOutlet.logo, companyConfig.companyName, companyConfig.companyLogo, showMasterAuthModal, isMasterAuthenticated]);
 
   // Listen to browser navigation popstate
@@ -329,11 +349,13 @@ export default function App() {
       const viewParam = params.get('view') || params.get('mode');
       const path = window.location.pathname.toLowerCase();
       const targetOutletId = getRequestedOutletIdFromUrl();
+      const targetOutlet = getOutletById(targetOutletId);
       setCurrentRestaurantId(targetOutletId);
 
       const isMasterAuth = sessionStorage.getItem(MASTER_AUTH_STORAGE_KEY) === 'true';
       const isAuth = isOutletAuthStored(targetOutletId);
       const isPosAuth = isPosAuthStored(targetOutletId);
+      const nextRole = isMasterAuth ? 'master' : isAuth ? 'admin' : isPosAuth ? 'cashier' : null;
       setIsMasterAuthenticated(isMasterAuth);
       setIsCafeAuthenticated(isAuth);
       setIsPosAuthenticated(isPosAuth);
@@ -343,50 +365,16 @@ export default function App() {
         if (!isMasterAuth) {
           setShowMasterAuthModal(true);
         }
-      } else if (viewParam === 'pos' || viewParam === 'counter' || viewParam === 'billing' || path.includes('/pos')) {
-        if (isAuth || isPosAuth) {
-          setActiveView('pos');
-        } else {
-          setPendingView('pos');
-          setShowAuthModal(true);
-        }
-      } else if (viewParam === 'kitchen' || viewParam === 'dashboard' || path.includes('/kitchen') || path.includes('/admin')) {
-        if (isAuth) {
-          setActiveView('kitchen');
-        } else {
-          setPendingView('kitchen');
-          setShowAuthModal(true);
-        }
-      } else if (viewParam === 'menu-manager' || path.includes('/menu-manager')) {
-        if (isAuth) {
-          setActiveView('menu-manager');
-        } else {
-          setPendingView('menu-manager');
-          setShowAuthModal(true);
-        }
-      } else if (viewParam === 'statement' || path.includes('/statement')) {
-        if (isAuth) {
-          setActiveView('statement');
-        } else {
-          setPendingView('statement');
-          setShowAuthModal(true);
-        }
-      } else if (viewParam === 'reports' || viewParam === 'analytics' || path.includes('/reports')) {
-        if (isAuth) {
-          setActiveView('reports');
-        } else {
-          setPendingView('reports');
-          setShowAuthModal(true);
-        }
-      } else if (viewParam === 'qr' || path.includes('/qr')) {
-        if (isAuth) {
-          setActiveView('qr');
-        } else {
-          setPendingView('qr');
-          setShowAuthModal(true);
-        }
-      } else {
+        return;
+      }
+      const requestedView = resolveViewKeyFromUrl(viewParam, path, targetOutlet.defaultView);
+      if (requestedView === 'customer') {
         setActiveView('customer');
+      } else if (canRoleAccessView(targetOutlet, nextRole, requestedView)) {
+        setActiveView(requestedView);
+      } else {
+        setPendingView(requestedView);
+        setShowAuthModal(true);
       }
     };
 
@@ -516,7 +504,7 @@ export default function App() {
     }
   };
 
-  const navigateTo = (view, overrideOutletId = null) => {
+  const navigateTo = (view, overrideOutletId = null, overrideRole = null) => {
     setIsMobileMenuOpen(false);
     const targetOutletId = overrideOutletId || currentRestaurantId;
 
@@ -547,26 +535,28 @@ export default function App() {
       setCurrentRestaurantId(overrideOutletId);
     }
 
-    const nextAuth = isMasterAuthenticated || isOutletAuthStored(targetOutletId);
-    const nextPosAuth = nextAuth || isPosAuthStored(targetOutletId);
+    const targetOutlet = outlets.find(o => o.id === targetOutletId) || getOutletById(targetOutletId);
+    const resolvedTargetView = view === 'customer' && targetOutlet.defaultView === 'pos' ? 'pos' : view;
+    const nextAuth = overrideRole === 'admin' || isMasterAuthenticated || isOutletAuthStored(targetOutletId);
+    const nextPosAuth = nextAuth || overrideRole === 'cashier' || isPosAuthStored(targetOutletId);
     setIsCafeAuthenticated(nextAuth);
     setIsPosAuthenticated(nextPosAuth);
 
-    if (view === 'pos') {
-      if (!nextPosAuth) {
-        setPendingView('pos');
-        setShowAuthModal(true);
-        return;
-      }
-    } else if (view === 'kitchen' || view === 'qr' || view === 'reports' || view === 'statement' || view === 'menu-manager' || view === 'profile') {
-      if (!nextAuth) {
-        setPendingView(view);
-        setShowAuthModal(true);
-        return;
-      }
+    const nextRole = isMasterAuthenticated
+      ? 'master'
+      : nextAuth
+        ? 'admin'
+        : nextPosAuth
+          ? 'cashier'
+          : null;
+
+    if (resolvedTargetView !== 'customer' && !canRoleAccessView(targetOutlet, nextRole, resolvedTargetView)) {
+      setPendingView(resolvedTargetView);
+      setShowAuthModal(true);
+      return;
     }
 
-    setActiveView(view);
+    setActiveView(resolvedTargetView);
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.delete('restaurant');
@@ -579,11 +569,11 @@ export default function App() {
       } else {
         url.searchParams.set('outlet', targetOutletId);
       }
-      if (view === 'customer') {
+      if (resolvedTargetView === 'customer') {
         url.searchParams.delete('view');
         url.searchParams.delete('mode');
       } else {
-        url.searchParams.set('view', view);
+        url.searchParams.set('view', resolvedTargetView);
       }
       window.history.pushState({}, '', url.toString());
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -633,9 +623,10 @@ export default function App() {
     navigateTo('customer');
   };
 
-  const handleAuthSuccess = () => {
-    const target = pendingView || 'kitchen';
-    if (target === 'pos') {
+  const handleAuthSuccess = (unlockedRole = 'admin') => {
+    const target = pendingView || (getDefaultOutletView(currentRestaurantId) === 'pos' ? 'pos' : 'kitchen');
+    const resolvedRole = unlockedRole === 'cashier' ? 'cashier' : 'admin';
+    if (resolvedRole === 'cashier') {
       setIsPosAuthenticated(true);
       if (typeof window !== 'undefined') {
         sessionStorage.setItem(getPosAuthStorageKey(currentRestaurantId), 'true');
@@ -649,14 +640,20 @@ export default function App() {
     }
     setShowAuthModal(false);
     setPendingView(null);
-    navigateTo(target);
+    navigateTo(target, null, resolvedRole);
   };
 
   const handleAuthCancel = () => {
     setShowAuthModal(false);
     setPendingView(null);
-    // If was on kitchen or qr without auth, go back to customer menu
-    if (activeView !== 'customer' && !isCafeAuthenticated && !(activeView === 'pos' && isPosAuthenticated)) {
+    if (activeOutlet.defaultView === 'pos') {
+      if (!canView(activeView)) {
+        setActiveView('pos');
+      }
+      return;
+    }
+    // If current screen isn't permitted without auth, fall back to customer menu
+    if (activeView !== 'customer' && !canView(activeView)) {
       setActiveView('customer');
       if (typeof window !== 'undefined') {
         const url = new URL(window.location.href);
@@ -677,192 +674,99 @@ export default function App() {
       sessionStorage.removeItem(MASTER_AUTH_STORAGE_KEY);
     }
     setIsMasterAuthenticated(false);
+    if (activeOutlet.defaultView === 'pos' || getDefaultOutletView(currentRestaurantId) === 'pos') {
+      setActiveView('pos');
+      setPendingView('pos');
+      setShowAuthModal(true);
+      if (typeof window !== 'undefined') {
+        const url = new URL(window.location.href);
+        url.searchParams.set('view', 'pos');
+        url.searchParams.delete('mode');
+        window.history.pushState({}, '', url.toString());
+      }
+      return;
+    }
     navigateTo('customer');
   };
 
   const renderDesktopNavButtons = () => {
-    if (activeView === 'kitchen') {
-      return (
-        <>
-          <button
-            className="btn-admin-nav"
-            onClick={() => navigateTo('qr')}
-            title="View table & counter QR stand"
-          >
-            <QrCode size={14} />
-            <span>QR Stand</span>
-          </button>
-          <button
-            className="btn-admin-nav"
-            onClick={() => navigateTo('profile')}
-            title="Outlet Profile & Password Settings"
-          >
-            <Store size={14} />
-            <span>Profile</span>
-          </button>
-          <button
-            className="btn-admin-nav lock-btn"
-            onClick={handleLockCafe}
-            title="Lock Kitchen Dashboard"
-          >
-            <Lock size={13} />
-            <span>Lock</span>
-          </button>
-        </>
-      );
-    }
-
-    if (activeView === 'pos') {
-      return (
-        <>
-          {isCafeAuthenticated ? (
-            <>
-              <button
-                className="btn-admin-nav"
-                onClick={() => navigateTo('kitchen')}
-                title="Live Kitchen Feed"
-              >
-                <ChefHat size={14} />
-                <span>Kitchen</span>
-              </button>
-              <button
-                className="btn-admin-nav"
-                onClick={() => navigateTo('reports')}
-                title="Sales Reports"
-              >
-                <BarChart3 size={14} />
-                <span>Reports</span>
-              </button>
-              <button
-                className="btn-admin-nav"
-                onClick={() => navigateTo('qr')}
-                title="View QR Stand"
-              >
-                <QrCode size={14} />
-                <span>QR Stand</span>
-              </button>
-            </>
-          ) : (
-            <button
-              className="btn-admin-nav primary"
-              onClick={() => navigateTo('customer')}
-              title="Back to Customer Menu"
-            >
-              <Smartphone size={14} />
-              <span>Menu</span>
-            </button>
-          )}
-          <button
-            className="btn-admin-nav lock-btn"
-            onClick={handleLockCafe}
-            title="Lock Counter POS"
-          >
-            <Lock size={13} />
-            <span>Lock</span>
-          </button>
-        </>
-      );
-    }
-
-    if (activeView === 'reports' || activeView === 'statement' || activeView === 'menu-manager' || activeView === 'profile') {
-      return (
-        <>
-          <button
-            className="btn-admin-nav"
-            onClick={() => navigateTo('kitchen')}
-            title="Live Kitchen Feed"
-          >
-            <ChefHat size={14} />
-            <span>Kitchen</span>
-          </button>
-          {activeView !== 'reports' && (
-            <button
-              className="btn-admin-nav"
-              onClick={() => navigateTo('reports')}
-              title="Sales & Audit Reports"
-            >
-              <BarChart3 size={14} />
-              <span>Reports</span>
-            </button>
-          )}
-          {activeView === 'reports' && (
-            <button
-              className="btn-admin-nav"
-              onClick={() => navigateTo('statement')}
-              title="Daily Statement"
-            >
-              <FileText size={14} />
-              <span>Statement</span>
-            </button>
-          )}
-          {activeView !== 'menu-manager' && (
-            <button
-              className="btn-admin-nav"
-              onClick={() => navigateTo('menu-manager')}
-              title="Add, Edit & Price Menu Dishes"
-            >
-              <UtensilsCrossed size={14} />
-              <span>Menu Manager</span>
-            </button>
-          )}
-          {activeView !== 'profile' && (
-            <button
-              className="btn-admin-nav"
-              onClick={() => navigateTo('profile')}
-              title="Outlet Profile & Password Settings"
-            >
-              <Store size={14} />
-              <span>Profile</span>
-            </button>
-          )}
-          <button
-            className="btn-admin-nav"
-            onClick={() => navigateTo('qr')}
-            title="View QR Stand"
-          >
-            <QrCode size={14} />
-            <span>QR Stand</span>
-          </button>
-          <button
-            className="btn-admin-nav lock-btn"
-            onClick={handleLockCafe}
-            title="Lock Cafe Portal"
-          >
-            <Lock size={13} />
-            <span>Lock</span>
-          </button>
-        </>
-      );
-    }
+    const navItems = [
+      {
+        view: 'pos',
+        label: 'Take Order',
+        icon: ShoppingBag,
+        title: 'Counter POS • Order Taking & Billing',
+        primary: activeOutlet.defaultView === 'pos' && activeView === 'kitchen' && !isCafeAuthenticated
+      },
+      {
+        view: 'kitchen',
+        label: 'Kitchen',
+        icon: ChefHat,
+        title: 'Live Kitchen Feed',
+        primary: activeView === 'pos' && !isCafeAuthenticated
+      },
+      {
+        view: 'reports',
+        label: 'Reports',
+        icon: BarChart3,
+        title: 'Sales & Audit Reports'
+      },
+      {
+        view: 'statement',
+        label: 'Statement',
+        icon: FileText,
+        title: 'Daily Settlement Statement'
+      },
+      {
+        view: 'menu-manager',
+        label: 'Menu Manager',
+        icon: UtensilsCrossed,
+        title: 'Add, Edit & Price Menu Dishes'
+      },
+      {
+        view: 'qr',
+        label: 'QR Stand',
+        icon: QrCode,
+        title: 'View Table & Counter QR Stand'
+      },
+      {
+        view: 'profile',
+        label: 'Profile',
+        icon: Store,
+        title: 'Outlet Profile & Password Settings'
+      }
+    ].filter((item) => item.view !== activeView && canView(item.view));
 
     return (
       <>
-        <button
-          className="btn-admin-nav"
-          onClick={() => navigateTo('kitchen')}
-        >
-          <ChefHat size={14} />
-          <span>Kitchen</span>
-        </button>
-        <button
-          className="btn-admin-nav"
-          onClick={() => navigateTo('reports')}
-          title="View & Download Reports"
-        >
-          <BarChart3 size={14} />
-          <span>Reports</span>
-        </button>
-        <button
-          className="btn-admin-nav primary"
-          onClick={() => navigateTo('customer')}
-        >
-          <Smartphone size={14} />
-          <span>Menu</span>
-        </button>
+        {navItems.map((item) => {
+          const IconComp = item.icon;
+          return (
+            <button
+              key={item.view}
+              className={`btn-admin-nav ${item.primary ? 'primary' : ''}`}
+              onClick={() => navigateTo(item.view)}
+              title={item.title}
+            >
+              <IconComp size={14} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+        {activeOutlet.defaultView !== 'pos' && isCafeAuthenticated && activeView === 'qr' && (
+          <button
+            className="btn-admin-nav primary"
+            onClick={() => navigateTo('customer')}
+            title="Open Customer Menu"
+          >
+            <Smartphone size={14} />
+            <span>Menu</span>
+          </button>
+        )}
         <button
           className="btn-admin-nav lock-btn"
           onClick={handleLockCafe}
-          title="Lock Dashboard"
+          title="Lock Portal"
         >
           <Lock size={13} />
           <span>Lock</span>
@@ -911,21 +815,6 @@ export default function App() {
             </button>
           )}
           {renderDesktopNavButtons()}
-          {canShowInstall && (
-            <button
-              type="button"
-              className="btn-admin-nav"
-              onClick={async () => {
-                const res = await triggerInstall();
-                if (res?.message) window.alert(res.message);
-              }}
-              title={`Install ${activeOutlet.name} Mobile App`}
-              id="nav-install-app-btn"
-            >
-              <Download size={14} />
-              <span>Install App</span>
-            </button>
-          )}
         </div>
 
         {/* Mobile App 3-Line Menu Trigger */}
@@ -983,9 +872,9 @@ export default function App() {
       )}
 
       {/* ====================================================================
-          1. CUSTOMER (USER) VERSION: ZERO KITCHEN BUTTONS AT TOP
+          1. CUSTOMER (USER) VERSION: ONLY ON QR-MENU OUTLETS (HIDDEN WHEN defaultView === 'pos')
           ==================================================================== */}
-      {activeView === 'customer' && !(showMasterAuthModal && !isMasterAuthenticated) && (
+      {activeView === 'customer' && activeOutlet.defaultView !== 'pos' && !(showMasterAuthModal && !isMasterAuthenticated) && (
         <>
           {/* Customer Food Menu with single unified header */}
           <CustomerMenu 
@@ -1005,16 +894,66 @@ export default function App() {
       )}
 
       {/* ====================================================================
-          2. CAFE (KITCHEN / STAFF) VERSION: PASSWORD PROTECTED
+          1B. LOCKED COUNTER POS SCREEN (FOR OUTLETS WITHOUT CUSTOMER QR MENU)
           ==================================================================== */}
-      {activeView === 'kitchen' && isCafeAuthenticated && (
+      {(activeOutlet.defaultView === 'pos' && (activeView === 'customer' || !canView(activeView))) && activeView !== 'master' && !(showMasterAuthModal && !isMasterAuthenticated) && (
+        <div className="reports-page-wrapper" style={{ maxWidth: '420px', margin: '4rem auto', padding: '1rem' }}>
+          <div className="reports-toolbar-card" style={{ textAlign: 'center', padding: '2rem 1.5rem', flexDirection: 'column', alignItems: 'center', gap: '0.85rem' }}>
+            {activeOutlet.logoWhite || activeOutlet.logo ? (
+              <img
+                src={activeOutlet.logoWhite || activeOutlet.logo}
+                alt={activeOutlet.name}
+                style={{ width: '58px', height: '58px', borderRadius: '50%', objectFit: 'contain', border: '1.5px solid #D4B886', background: '#1C1917', margin: '0 auto' }}
+              />
+            ) : (
+              <div className="outlet-monogram-badge" style={{ width: '54px', height: '54px', fontSize: '1.05rem' }}>
+                {activeOutlet.name.slice(0, 2).toUpperCase()}
+              </div>
+            )}
+            <div>
+              <h2 className="reports-headline" style={{ fontSize: '1.15rem', marginBottom: '0.25rem' }}>
+                {activeOutlet.name.toUpperCase()}
+              </h2>
+              <p className="reports-subhead">
+                {activeOutlet.branchName ? `${activeOutlet.branchName} • Counter POS & Kitchen` : 'Counter POS & Kitchen Portal'}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-admin-nav primary"
+              style={{ padding: '0.58rem 1.25rem', fontSize: '0.86rem', justifyContent: 'center', width: 'auto' }}
+              onClick={() => {
+                setPendingView('pos');
+                setShowAuthModal(true);
+              }}
+              id="pos-locked-unlock-btn"
+            >
+              <Lock size={14} />
+              <span>Unlock Counter POS</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================
+          2. CAFE (KITCHEN / STAFF) VERSION: ROLE & PERMISSION PROTECTED
+          ==================================================================== */}
+      {activeView === 'kitchen' && canView('kitchen') && (
         <div className="cafe-portal-container">
           {renderPortalHeader()}
 
           <RestaurantDashboard 
             currentRestaurantId={currentRestaurantId}
-            onBackToMenu={() => navigateTo('customer')}
-            onOpenReports={() => navigateTo('reports')}
+            onBackToMenu={
+              (activeOutlet.defaultView === 'pos' || !isCafeAuthenticated) && canView('pos')
+                ? () => navigateTo('pos')
+                : activeOutlet.defaultView !== 'pos'
+                  ? () => navigateTo('customer')
+                  : null
+            }
+            backButtonLabel={(activeOutlet.defaultView === 'pos' || !isCafeAuthenticated) && canView('pos') ? 'Take Order' : 'Menu'}
+            backButtonTitle={(activeOutlet.defaultView === 'pos' || !isCafeAuthenticated) && canView('pos') ? 'Return to Counter POS' : 'Return to Customer Menu'}
+            onOpenReports={canView('reports') ? () => navigateTo('reports') : null}
             soundEnabled={soundEnabled}
             selectedVoice={selectedVoice}
             autoPrintMode={autoPrintMode}
@@ -1033,7 +972,7 @@ export default function App() {
       {/* ====================================================================
           2B. CAFE COUNTER ORDER TAKING & BILLING (POS)
           ==================================================================== */}
-      {activeView === 'pos' && (isCafeAuthenticated || isPosAuthenticated) && (
+      {activeView === 'pos' && canView('pos') && (
         <div className="cafe-portal-container reports-container">
           {renderPortalHeader()}
 
@@ -1044,17 +983,56 @@ export default function App() {
       )}
 
       {/* ====================================================================
+          2C. COMBINED COUNTER DESK (TAKE ORDER + LIVE KITCHEN VIEW)
+          ==================================================================== */}
+      {activeView === 'desk' && canView('desk') && (
+        <div className="cafe-portal-container desk-portal-container">
+          {renderPortalHeader()}
+
+          <div className="desk-split-layout" id="desk-split-layout">
+            <section className="desk-pos-pane" aria-label="Take Order Counter POS">
+              <CafeOrderTaking
+                currentRestaurantId={currentRestaurantId}
+                isDeskMode
+              />
+            </section>
+
+            <section className="desk-kitchen-pane" aria-label="Live Kitchen View">
+              <RestaurantDashboard
+                currentRestaurantId={currentRestaurantId}
+                onBackToMenu={canView('pos') ? () => navigateTo('pos') : null}
+                backButtonLabel="POS"
+                backButtonTitle="Open Full Counter POS"
+                onOpenReports={canView('reports') ? () => navigateTo('reports') : null}
+                soundEnabled={soundEnabled}
+                selectedVoice={selectedVoice}
+                autoPrintMode={autoPrintMode}
+                printStatusMsg={printStatusMsg}
+                printErrorMsg={printErrorMsg}
+                onSetPrintStatusMsg={setPrintStatusMsg}
+                onSetPrintErrorMsg={setPrintErrorMsg}
+                onToggleSound={handleToggleSound}
+                onVoiceChange={handleVoiceChange}
+                onTestBell={handleTestBell}
+                onAutoPrintModeChange={handleAutoPrintModeChange}
+              />
+            </section>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================
           3. CAFE SALES & ORDERS REPORTS VIEW (VIEW & DOWNLOAD)
           ==================================================================== */}
-      {activeView === 'reports' && isCafeAuthenticated && (
+      {activeView === 'reports' && canView('reports') && (
         <div className="cafe-portal-container reports-container">
           {renderPortalHeader()}
 
           <SalesReport 
             currentRestaurantId={currentRestaurantId}
-            onBackToKitchen={() => navigateTo('kitchen')}
-            onBackToMenu={() => navigateTo('customer')}
-            onOpenStatement={() => navigateTo('statement')}
+            onBackToKitchen={() => navigateTo(canView('kitchen') ? 'kitchen' : 'pos')}
+            onBackToMenu={() => navigateTo(activeOutlet.defaultView === 'pos' && canView('pos') ? 'pos' : 'customer')}
+            onOpenStatement={canView('statement') ? () => navigateTo('statement') : null}
           />
         </div>
       )}
@@ -1062,13 +1040,13 @@ export default function App() {
       {/* ====================================================================
           3B. CAFE DAILY STATEMENT VIEW (?view=statement)
           ==================================================================== */}
-      {activeView === 'statement' && isCafeAuthenticated && (
+      {activeView === 'statement' && canView('statement') && (
         <div className="cafe-portal-container reports-container">
           {renderPortalHeader()}
 
           <StatementPage 
             currentRestaurantId={currentRestaurantId}
-            onBackToReports={() => navigateTo('reports')}
+            onBackToReports={() => navigateTo(canView('reports') ? 'reports' : 'kitchen')}
           />
         </div>
       )}
@@ -1076,13 +1054,13 @@ export default function App() {
       {/* ====================================================================
           3C. CAFE MENU MANAGER VIEW (?view=menu-manager)
           ==================================================================== */}
-      {activeView === 'menu-manager' && isCafeAuthenticated && (
+      {activeView === 'menu-manager' && canView('menu-manager') && (
         <div className="cafe-portal-container reports-container">
           {renderPortalHeader()}
 
           <MenuManager 
             currentRestaurantId={currentRestaurantId}
-            onBackToKitchen={() => navigateTo('kitchen')}
+            onBackToKitchen={() => navigateTo(canView('kitchen') ? 'kitchen' : 'pos')}
           />
         </div>
       )}
@@ -1090,13 +1068,13 @@ export default function App() {
       {/* ====================================================================
           4. CAFE QR CODE STAND VIEW
           ==================================================================== */}
-      {activeView === 'qr' && isCafeAuthenticated && (
+      {activeView === 'qr' && canView('qr') && (
         <div className="cafe-portal-container">
           {renderPortalHeader()}
 
           <QRGenerator 
             currentRestaurantId={currentRestaurantId}
-            onOpenCustomerMenu={() => navigateTo('customer')}
+            onOpenCustomerMenu={() => navigateTo(activeOutlet.defaultView === 'pos' ? 'pos' : 'customer')}
           />
         </div>
       )}
@@ -1104,14 +1082,14 @@ export default function App() {
       {/* ====================================================================
           4B. OUTLET VENDOR PROFILE & PASSWORD SETTINGS
           ==================================================================== */}
-      {activeView === 'profile' && isCafeAuthenticated && (
+      {activeView === 'profile' && canView('profile') && (
         <div className="cafe-portal-container reports-container">
           {renderPortalHeader()}
 
           <OutletProfile
             key={currentRestaurantId}
             currentRestaurantId={currentRestaurantId}
-            onBackToKitchen={() => navigateTo('kitchen')}
+            onBackToKitchen={() => navigateTo(canView('kitchen') ? 'kitchen' : 'pos')}
           />
         </div>
       )}
@@ -1119,7 +1097,7 @@ export default function App() {
       {/* ====================================================================
           MOBILE APPLICATION SLIDE-OUT MENU DRAWER
           ==================================================================== */}
-      {(isCafeAuthenticated || (activeView === 'pos' && isPosAuthenticated)) && activeView !== 'customer' && activeView !== 'master' && isMobileMenuOpen && (
+      {Boolean(currentRole) && activeView !== 'customer' && activeView !== 'master' && isMobileMenuOpen && (
         <div
           className="mobile-app-drawer-backdrop no-print"
           onClick={() => setIsMobileMenuOpen(false)}
@@ -1160,7 +1138,7 @@ export default function App() {
             </div>
 
             <div className="mobile-drawer-body">
-              {activeView === 'kitchen' && (
+              {(activeView === 'kitchen' || activeView === 'desk') && (
                 <div>
                   <div className="mobile-drawer-section-label">KITCHEN CONTROLS</div>
                   <div className="mobile-drawer-list">
@@ -1241,7 +1219,7 @@ export default function App() {
                             {autoPrintMode === 'ble' && 'Auto-Print: BLE'}
                             {autoPrintMode === 'serial' && 'Auto-Print: Serial'}
                           </strong>
-                          <span>Automatic 58mm bill printing</span>
+                          <span>Automatic bill printing</span>
                         </div>
                       </div>
                       <ChevronDown size={15} style={{ opacity: 0.65, flexShrink: 0 }} />
@@ -1272,178 +1250,212 @@ export default function App() {
               <div>
                 <div className="mobile-drawer-section-label">PORTAL MENU</div>
                 <div className="mobile-drawer-list">
-                  {isCafeAuthenticated && (
-                    <>
-                      <button
-                        type="button"
-                        className={`mobile-drawer-item ${activeView === 'kitchen' ? 'active' : ''}`}
-                        onClick={() => navigateTo('kitchen')}
-                        id="mobile-drawer-kitchen-btn"
-                      >
-                        <div className="mobile-drawer-item-left">
-                          <span className="mobile-drawer-icon">
-                            <ChefHat size={16} />
-                          </span>
-                          <div className="mobile-drawer-text">
-                            <strong>Kitchen</strong>
-                            <span>Live Kitchen Order Feed</span>
-                          </div>
-                        </div>
-                        {activeView === 'kitchen' ? (
-                          <span className="mobile-drawer-badge">ACTIVE</span>
-                        ) : (
-                          <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        className={`mobile-drawer-item ${activeView === 'reports' ? 'active' : ''}`}
-                        onClick={() => navigateTo('reports')}
-                        id="mobile-drawer-reports-btn"
-                      >
-                        <div className="mobile-drawer-item-left">
-                          <span className="mobile-drawer-icon">
-                            <BarChart3 size={16} />
-                          </span>
-                          <div className="mobile-drawer-text">
-                            <strong>Reports</strong>
-                            <span>Sales, Cash & Online Audit</span>
-                          </div>
-                        </div>
-                        {activeView === 'reports' ? (
-                          <span className="mobile-drawer-badge">ACTIVE</span>
-                        ) : (
-                          <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        className={`mobile-drawer-item ${activeView === 'statement' ? 'active' : ''}`}
-                        onClick={() => navigateTo('statement')}
-                        id="mobile-drawer-statement-btn"
-                      >
-                        <div className="mobile-drawer-item-left">
-                          <span className="mobile-drawer-icon">
-                            <FileText size={16} />
-                          </span>
-                          <div className="mobile-drawer-text">
-                            <strong>Statement</strong>
-                            <span>Day-by-Day Sales & Cash/UPI Split</span>
-                          </div>
-                        </div>
-                        {activeView === 'statement' ? (
-                          <span className="mobile-drawer-badge">ACTIVE</span>
-                        ) : (
-                          <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        className={`mobile-drawer-item ${activeView === 'menu-manager' ? 'active' : ''}`}
-                        onClick={() => navigateTo('menu-manager')}
-                        id="mobile-drawer-menu-manager-btn"
-                      >
-                        <div className="mobile-drawer-item-left">
-                          <span className="mobile-drawer-icon">
-                            <UtensilsCrossed size={16} />
-                          </span>
-                          <div className="mobile-drawer-text">
-                            <strong>Menu Manager</strong>
-                            <span>Add, Edit, Pricing, Stock & Photos</span>
-                          </div>
-                        </div>
-                        {activeView === 'menu-manager' ? (
-                          <span className="mobile-drawer-badge">ACTIVE</span>
-                        ) : (
-                          <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        className={`mobile-drawer-item ${activeView === 'qr' ? 'active' : ''}`}
-                        onClick={() => navigateTo('qr')}
-                        id="mobile-drawer-qr-btn"
-                      >
-                        <div className="mobile-drawer-item-left">
-                          <span className="mobile-drawer-icon">
-                            <QrCode size={16} />
-                          </span>
-                          <div className="mobile-drawer-text">
-                            <strong>QR Stand</strong>
-                            <span>Table & Counter QR Card</span>
-                          </div>
-                        </div>
-                        {activeView === 'qr' ? (
-                          <span className="mobile-drawer-badge">ACTIVE</span>
-                        ) : (
-                          <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        className={`mobile-drawer-item ${activeView === 'profile' ? 'active' : ''}`}
-                        onClick={() => navigateTo('profile')}
-                        id="mobile-drawer-profile-btn"
-                      >
-                        <div className="mobile-drawer-item-left">
-                          <span className="mobile-drawer-icon">
-                            <Store size={16} />
-                          </span>
-                          <div className="mobile-drawer-text">
-                            <strong>Profile</strong>
-                            <span>Details, Logo &amp; Change PINs</span>
-                          </div>
-                        </div>
-                        {activeView === 'profile' ? (
-                          <span className="mobile-drawer-badge">ACTIVE</span>
-                        ) : (
-                          <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
-                        )}
-                      </button>
-                    </>
-                  )}
-
-                  <button
-                    type="button"
-                    className="mobile-drawer-item"
-                    onClick={() => navigateTo('customer')}
-                    id="mobile-drawer-menu-btn"
-                  >
-                    <div className="mobile-drawer-item-left">
-                      <span className="mobile-drawer-icon">
-                        <Smartphone size={16} />
-                      </span>
-                      <div className="mobile-drawer-text">
-                        <strong>Menu</strong>
-                        <span>Open Customer Food Menu</span>
-                      </div>
-                    </div>
-                    <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
-                  </button>
-
-                  {canShowInstall && (
+                  {canView('pos') && (
                     <button
                       type="button"
-                      className="mobile-drawer-item"
-                      onClick={async () => {
-                        setIsMobileMenuOpen(false);
-                        const res = await triggerInstall();
-                        if (res?.message) window.alert(res.message);
-                      }}
-                      id="mobile-drawer-install-btn"
+                      className={`mobile-drawer-item ${activeView === 'pos' ? 'active' : ''}`}
+                      onClick={() => navigateTo('pos')}
+                      id="mobile-drawer-pos-btn"
                     >
                       <div className="mobile-drawer-item-left">
                         <span className="mobile-drawer-icon">
-                          <Download size={16} />
+                          <ShoppingBag size={16} />
                         </span>
                         <div className="mobile-drawer-text">
-                          <strong>Install Mobile App</strong>
-                          <span>Add {activeOutlet.name} to Home Screen</span>
+                          <strong>Counter POS</strong>
+                          <span>Take Order &amp; Billing</span>
+                        </div>
+                      </div>
+                      {activeView === 'pos' ? (
+                        <span className="mobile-drawer-badge">ACTIVE</span>
+                      ) : (
+                        <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
+                      )}
+                    </button>
+                  )}
+
+                  {canView('kitchen') && (
+                    <button
+                      type="button"
+                      className={`mobile-drawer-item ${activeView === 'kitchen' ? 'active' : ''}`}
+                      onClick={() => navigateTo('kitchen')}
+                      id="mobile-drawer-kitchen-btn"
+                    >
+                      <div className="mobile-drawer-item-left">
+                        <span className="mobile-drawer-icon">
+                          <ChefHat size={16} />
+                        </span>
+                        <div className="mobile-drawer-text">
+                          <strong>Kitchen</strong>
+                          <span>Live Kitchen Order Feed</span>
+                        </div>
+                      </div>
+                      {activeView === 'kitchen' ? (
+                        <span className="mobile-drawer-badge">ACTIVE</span>
+                      ) : (
+                        <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
+                      )}
+                    </button>
+                  )}
+
+                  {canView('desk') && (
+                    <button
+                      type="button"
+                      className={`mobile-drawer-item ${activeView === 'desk' ? 'active' : ''}`}
+                      onClick={() => navigateTo('desk')}
+                      id="mobile-drawer-desk-btn"
+                    >
+                      <div className="mobile-drawer-item-left">
+                        <span className="mobile-drawer-icon">
+                          <Columns2 size={16} />
+                        </span>
+                        <div className="mobile-drawer-text">
+                          <strong>Counter Desk</strong>
+                          <span>Split POS &amp; Kitchen View</span>
+                        </div>
+                      </div>
+                      {activeView === 'desk' ? (
+                        <span className="mobile-drawer-badge">ACTIVE</span>
+                      ) : (
+                        <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
+                      )}
+                    </button>
+                  )}
+
+                  {canView('reports') && (
+                    <button
+                      type="button"
+                      className={`mobile-drawer-item ${activeView === 'reports' ? 'active' : ''}`}
+                      onClick={() => navigateTo('reports')}
+                      id="mobile-drawer-reports-btn"
+                    >
+                      <div className="mobile-drawer-item-left">
+                        <span className="mobile-drawer-icon">
+                          <BarChart3 size={16} />
+                        </span>
+                        <div className="mobile-drawer-text">
+                          <strong>Reports</strong>
+                          <span>Sales, Cash &amp; Online Audit</span>
+                        </div>
+                      </div>
+                      {activeView === 'reports' ? (
+                        <span className="mobile-drawer-badge">ACTIVE</span>
+                      ) : (
+                        <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
+                      )}
+                    </button>
+                  )}
+
+                  {canView('statement') && (
+                    <button
+                      type="button"
+                      className={`mobile-drawer-item ${activeView === 'statement' ? 'active' : ''}`}
+                      onClick={() => navigateTo('statement')}
+                      id="mobile-drawer-statement-btn"
+                    >
+                      <div className="mobile-drawer-item-left">
+                        <span className="mobile-drawer-icon">
+                          <FileText size={16} />
+                        </span>
+                        <div className="mobile-drawer-text">
+                          <strong>Statement</strong>
+                          <span>Day-by-Day Sales &amp; Cash/UPI Split</span>
+                        </div>
+                      </div>
+                      {activeView === 'statement' ? (
+                        <span className="mobile-drawer-badge">ACTIVE</span>
+                      ) : (
+                        <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
+                      )}
+                    </button>
+                  )}
+
+                  {canView('menu-manager') && (
+                    <button
+                      type="button"
+                      className={`mobile-drawer-item ${activeView === 'menu-manager' ? 'active' : ''}`}
+                      onClick={() => navigateTo('menu-manager')}
+                      id="mobile-drawer-menu-manager-btn"
+                    >
+                      <div className="mobile-drawer-item-left">
+                        <span className="mobile-drawer-icon">
+                          <UtensilsCrossed size={16} />
+                        </span>
+                        <div className="mobile-drawer-text">
+                          <strong>Menu Manager</strong>
+                          <span>Add, Edit, Pricing, Stock &amp; Photos</span>
+                        </div>
+                      </div>
+                      {activeView === 'menu-manager' ? (
+                        <span className="mobile-drawer-badge">ACTIVE</span>
+                      ) : (
+                        <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
+                      )}
+                    </button>
+                  )}
+
+                  {canView('qr') && (
+                    <button
+                      type="button"
+                      className={`mobile-drawer-item ${activeView === 'qr' ? 'active' : ''}`}
+                      onClick={() => navigateTo('qr')}
+                      id="mobile-drawer-qr-btn"
+                    >
+                      <div className="mobile-drawer-item-left">
+                        <span className="mobile-drawer-icon">
+                          <QrCode size={16} />
+                        </span>
+                        <div className="mobile-drawer-text">
+                          <strong>QR Stand</strong>
+                          <span>Table &amp; Counter QR Card</span>
+                        </div>
+                      </div>
+                      {activeView === 'qr' ? (
+                        <span className="mobile-drawer-badge">ACTIVE</span>
+                      ) : (
+                        <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
+                      )}
+                    </button>
+                  )}
+
+                  {canView('profile') && (
+                    <button
+                      type="button"
+                      className={`mobile-drawer-item ${activeView === 'profile' ? 'active' : ''}`}
+                      onClick={() => navigateTo('profile')}
+                      id="mobile-drawer-profile-btn"
+                    >
+                      <div className="mobile-drawer-item-left">
+                        <span className="mobile-drawer-icon">
+                          <Store size={16} />
+                        </span>
+                        <div className="mobile-drawer-text">
+                          <strong>Profile</strong>
+                          <span>Details, Logo &amp; Change PINs</span>
+                        </div>
+                      </div>
+                      {activeView === 'profile' ? (
+                        <span className="mobile-drawer-badge">ACTIVE</span>
+                      ) : (
+                        <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
+                      )}
+                    </button>
+                  )}
+
+                  {activeOutlet.defaultView !== 'pos' && isCafeAuthenticated && (
+                    <button
+                      type="button"
+                      className="mobile-drawer-item"
+                      onClick={() => navigateTo('customer')}
+                      id="mobile-drawer-menu-btn"
+                    >
+                      <div className="mobile-drawer-item-left">
+                        <span className="mobile-drawer-icon">
+                          <Smartphone size={16} />
+                        </span>
+                        <div className="mobile-drawer-text">
+                          <strong>Menu</strong>
+                          <span>Open Customer Food Menu</span>
                         </div>
                       </div>
                       <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
@@ -1523,14 +1535,42 @@ export default function App() {
       {/* ====================================================================
           4. OUTLET STAFF PIN & MASTER PASSWORD AUTHENTICATION MODALS
           ==================================================================== */}
-      <StaffAuthModal 
-        isOpen={showAuthModal}
-        expectedPin={pendingView === 'pos' ? (activeOutlet.takeOrderPin || DEFAULT_TAKE_ORDER_PIN) : activeOutlet.staffPin}
-        title={pendingView === 'pos' ? 'Take Order Access' : 'Kitchen & Staff Access'}
-        subtitle={pendingView === 'pos' ? `${activeOutlet.name} • Counter POS (4-Digit PIN)` : `${activeOutlet.name} • Staff Portal`}
-        onSuccess={handleAuthSuccess}
-        onCancel={handleAuthCancel}
-      />
+      {(() => {
+        const targetViewForModal = pendingView || (activeOutlet.defaultView === 'pos' ? 'pos' : 'kitchen');
+        const cashierAllowed = canRoleAccessView(activeOutlet, 'cashier', targetViewForModal);
+        const adminAllowed = canRoleAccessView(activeOutlet, 'admin', targetViewForModal);
+        const acceptedPins = [
+          ...(adminAllowed ? [{ pin: String(activeOutlet.staffPin), role: 'admin' }] : []),
+          ...(cashierAllowed ? [{ pin: String(activeOutlet.takeOrderPin || DEFAULT_TAKE_ORDER_PIN), role: 'cashier' }] : [])
+        ];
+        return (
+          <StaffAuthModal 
+            isOpen={showAuthModal}
+            expectedPin={cashierAllowed ? (activeOutlet.takeOrderPin || DEFAULT_TAKE_ORDER_PIN) : activeOutlet.staffPin}
+            acceptedPins={acceptedPins}
+            title={
+              !cashierAllowed
+                ? 'Admin Access Required'
+                : targetViewForModal === 'desk'
+                  ? 'Counter Desk Access'
+                  : targetViewForModal === 'pos'
+                    ? 'Cashier / Admin Access'
+                    : 'Kitchen & Staff Access'
+            }
+            subtitle={
+              !cashierAllowed
+                ? `${activeOutlet.name} • Enter Admin PIN`
+                : targetViewForModal === 'pos'
+                  ? `${activeOutlet.name} • Enter Cashier or Admin PIN`
+                  : `${activeOutlet.name} • Staff Portal`
+            }
+            submitLabel={targetViewForModal === 'pos' ? 'Click to Open Counter POS (Enter ↵)' : 'Click to Unlock Portal (Enter ↵)'}
+            cancelLabel={isPosAuthenticated && !isCafeAuthenticated ? 'Return to Counter POS' : activeOutlet.defaultView === 'pos' ? 'Close Keypad' : 'Return to Menu'}
+            onSuccess={handleAuthSuccess}
+            onCancel={handleAuthCancel}
+          />
+        );
+      })()}
 
       <MasterAuthModal
         isOpen={showMasterAuthModal}

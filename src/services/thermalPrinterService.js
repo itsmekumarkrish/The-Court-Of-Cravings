@@ -1,7 +1,71 @@
 /**
  * Thermal Printer Service for The Court Of Cravings
- * Optimized for 58mm (2-inch, 32 characters per line) Bluetooth ESC/POS printers like SEZNIK Veer.
+ * Supports 58mm (2-inch, 32-col) Seznik Veer & 80mm (3-inch, 48-col) Helett H80I Auto-Cut thermal printers.
  */
+
+const PAPER_WIDTH_STORAGE_PREFIX = 'coc_printer_paper_width_v1_';
+const WIN_PRINTER_STORAGE_PREFIX = 'coc_win_usb_printer_v1_';
+
+export function isWindowsDesktopApp() {
+  return typeof window !== 'undefined' && Boolean(
+    window.MyfoodcartWindowsPrinter &&
+    typeof window.MyfoodcartWindowsPrinter.printReceiptHtml === 'function'
+  );
+}
+
+export function getPrinterPaperWidth(outletId) {
+  const defaultWidth = isWindowsDesktopApp() ? '80mm' : '58mm';
+  if (typeof window === 'undefined') return defaultWidth;
+  try {
+    const raw = localStorage.getItem(`${PAPER_WIDTH_STORAGE_PREFIX}${outletId || 'default'}`);
+    if (raw === '80mm' || raw === '58mm') return raw;
+  } catch {
+    // ignore storage read errors
+  }
+  return defaultWidth;
+}
+
+export function setPrinterPaperWidth(outletId, width) {
+  const normalized = width === '80mm' ? '80mm' : '58mm';
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(`${PAPER_WIDTH_STORAGE_PREFIX}${outletId || 'default'}`, normalized);
+    } catch {
+      // ignore storage write errors
+    }
+  }
+  return normalized;
+}
+
+export function getSavedWindowsPrinter(outletId) {
+  if (typeof window === 'undefined') return '';
+  try {
+    return localStorage.getItem(`${WIN_PRINTER_STORAGE_PREFIX}${outletId || 'default'}`) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setSavedWindowsPrinter(outletId, printerName) {
+  if (typeof window === 'undefined') return;
+  try {
+    const key = `${WIN_PRINTER_STORAGE_PREFIX}${outletId || 'default'}`;
+    if (printerName) {
+      localStorage.setItem(key, String(printerName));
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage write errors
+  }
+}
+
+export async function listWindowsThermalPrinters() {
+  if (!isWindowsDesktopApp() || typeof window.MyfoodcartWindowsPrinter.listPrinters !== 'function') {
+    return [];
+  }
+  return window.MyfoodcartWindowsPrinter.listPrinters();
+}
 
 // Common GATT service UUIDs used by 58mm/80mm Bluetooth thermal printers
 const PRINTER_SERVICES = [
@@ -109,25 +173,80 @@ function formatReceiptDateTime(createdAt) {
   return { dateOnly, timeOnly };
 }
 
+function wrapThermalText(text, maxWidth = 32) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  if (clean.length <= maxWidth) return [clean];
+
+  const words = clean.split(' ');
+  const lines = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (candidate.length <= maxWidth) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current.replace(/,\s*$/, ''));
+      current = word.length > maxWidth ? word.slice(0, maxWidth) : word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+function centerThermalText(text, width = 32) {
+  const str = String(text || '').trim();
+  if (str.length >= width) return str;
+  const leftPad = Math.floor((width - str.length) / 2);
+  return ' '.repeat(leftPad) + str;
+}
+
+function getThermalHeaderMeta(restaurant, lineWidth = 32) {
+  const rawName = String(restaurant?.name || 'THE COURT OF CRAVINGS').trim();
+  const displayName = rawName.replace(/[^\x20-\x7E]/g, '').trim().toUpperCase() || 'RESTAURANT';
+  const titleLines = wrapThermalText(displayName, lineWidth);
+
+  const branchName = String(restaurant?.branchName || '').replace(/[^\x20-\x7E]/g, '').trim();
+  const address = String(restaurant?.address || '').replace(/[^\x20-\x7E]/g, '').trim();
+  const gstin = String(restaurant?.gstin || '').replace(/[^\x20-\x7E]/g, '').trim();
+  const rawTagline = String(restaurant?.tagline || '100% Pure Vegetarian')
+    .replace(/[^\x20-\x7E]/g, '')
+    .trim();
+
+  const detailEntries = [];
+  if (rawTagline) {
+    wrapThermalText(rawTagline, lineWidth).forEach(text => detailEntries.push({ text, compact: false }));
+  }
+  if (branchName && (!address || !address.toLowerCase().includes(branchName.toLowerCase()))) {
+    wrapThermalText(branchName, lineWidth).forEach(text => detailEntries.push({ text, compact: false }));
+  }
+  if (address) {
+    wrapThermalText(address, lineWidth).forEach(text => detailEntries.push({ text, compact: false }));
+  }
+  if (gstin) {
+    wrapThermalText(`GSTIN: ${gstin}`, lineWidth).forEach(text => detailEntries.push({ text, compact: false }));
+  }
+
+  return {
+    displayName,
+    titleLines,
+    detailEntries
+  };
+}
+
 /**
  * Generate human-readable plain text receipt (for RawBT intent or preview)
  */
 export function generatePlainTextReceipt(order, restaurant) {
-  const branchName = restaurant?.branchName || '';
-  const restName = restaurant?.name || 'THE COURT OF CRAVINGS';
-  const addressLine = restaurant?.address ? String(restaurant.address).trim() : '';
-  const phoneLine = restaurant?.phone ? `Ph: ${String(restaurant.phone).trim()}` : '';
-  const gstinLine = restaurant?.gstin ? `GSTIN: ${String(restaurant.gstin).trim()}` : '';
+  const { titleLines, detailEntries } = getThermalHeaderMeta(restaurant);
   const { dateOnly, timeOnly } = formatReceiptDateTime(order.createdAt);
 
   const lines = [
     '================================',
-    `     ${restName.toUpperCase()}     `,
-    ...(branchName ? [`      ${branchName}      `] : []),
-    ...(addressLine ? [addressLine] : []),
-    ...(phoneLine ? [phoneLine] : []),
-    ...(gstinLine ? [gstinLine] : []),
-    '    100% Pure Vegetarian Cafe   ',
+    ...titleLines.map(line => centerThermalText(line, 32)),
+    ...detailEntries.map(({ text, compact }) =>
+      compact && text.length > 32 ? text : centerThermalText(text, 32)
+    ),
     '================================',
     formatTwoColumns(`Token: #${order.id}`, order.orderType === 'hd' ? 'COC HD' : `Table ${order.tableNo || 'N/A'}`),
     formatTwoColumns(`Date: ${dateOnly}`, timeOnly),
@@ -143,7 +262,6 @@ export function generatePlainTextReceipt(order, restaurant) {
 
   lines.push('--------------------------------');
   lines.push(formatTwoColumns('Subtotal:', `₹${order.totalAmount || 0}`));
-  lines.push(formatTwoColumns('GST / Surcharge:', 'Included'));
   lines.push('--------------------------------');
   lines.push(formatTwoColumns('GRAND TOTAL:', `₹${order.totalAmount || 0}`));
   lines.push('================================');
@@ -160,13 +278,339 @@ export function generatePlainTextReceipt(order, restaurant) {
   return lines.join('\n');
 }
 
+const transparentLogoCache = new Map();
+const headerRasterCache = new Map();
+
+function loadLogoImage(logoUrl) {
+  const src = String(logoUrl || '').trim();
+  if (!src || typeof document === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const image = new Image();
+    if (!src.startsWith('data:')) {
+      image.crossOrigin = 'anonymous';
+    }
+    const timer = setTimeout(() => resolve(null), 900);
+    image.onload = () => {
+      clearTimeout(timer);
+      resolve(image);
+    };
+    image.onerror = () => {
+      clearTimeout(timer);
+      resolve(null);
+    };
+    image.src = src;
+  });
+}
+
 /**
- * Build raw ESC/POS binary command buffer for 58mm thermal printers
+ * Convert an outlet logo into a pure transparent black-ink canvas
+ * (automatically removes solid dark circular/square backgrounds such as black seals
+ * and leaves only crisp black foreground strokes on transparent background).
  */
-export function buildEscPosBuffer(order, restaurant) {
+async function buildTransparentLogoCanvas(logoUrl, targetSize = 88) {
+  const src = String(logoUrl || '').trim();
+  if (!src || typeof document === 'undefined') return null;
+
+  const img = await loadLogoImage(src);
+  if (!img) return null;
+
+  try {
+    const srcCanvas = document.createElement('canvas');
+    srcCanvas.width = targetSize;
+    srcCanvas.height = targetSize;
+    const sCtx = srcCanvas.getContext('2d');
+    if (!sCtx) return null;
+
+    const iw = img.naturalWidth || img.width || targetSize;
+    const ih = img.naturalHeight || img.height || targetSize;
+    const scale = Math.min(targetSize / iw, targetSize / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    sCtx.drawImage(img, (targetSize - dw) / 2, (targetSize - dh) / 2, dw, dh);
+
+    const imgData = sCtx.getImageData(0, 0, targetSize, targetSize);
+    const { data } = imgData;
+
+    let darkPixels = 0;
+    let brightPixels = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const alpha = data[i + 3];
+      if (alpha < 50) continue;
+      const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      if (lum < 85) darkPixels += 1;
+      else if (lum >= 145) brightPixels += 1;
+    }
+
+    const isWhiteOnDark = darkPixels > brightPixels * 1.15;
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = targetSize;
+    outCanvas.height = targetSize;
+    const oCtx = outCanvas.getContext('2d');
+    if (!oCtx) return null;
+
+    const outData = oCtx.createImageData(targetSize, targetSize);
+    const dest = outData.data;
+
+    for (let i = 0; i < data.length; i += 4) {
+      const alpha = data[i + 3];
+      if (alpha < 45) {
+        dest[i + 3] = 0;
+        continue;
+      }
+      const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      if (isWhiteOnDark) {
+        // Keep bright logo lines as solid black ink; turn dark background completely transparent
+        if (lum >= 95) {
+          const boostAlpha = Math.min(255, Math.round(((lum - 75) / 140) * 255));
+          dest[i] = 0;
+          dest[i + 1] = 0;
+          dest[i + 2] = 0;
+          dest[i + 3] = Math.min(alpha, Math.max(boostAlpha, 160));
+        } else {
+          dest[i + 3] = 0;
+        }
+      } else {
+        // Standard dark logo on light/white background: remove white pixels, keep dark strokes crisp
+        if (lum < 175) {
+          dest[i] = 0;
+          dest[i + 1] = 0;
+          dest[i + 2] = 0;
+          dest[i + 3] = alpha;
+        } else {
+          dest[i + 3] = 0;
+        }
+      }
+    }
+
+    oCtx.putImageData(outData, 0, 0);
+    return outCanvas;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Generate a cached transparent black-ink PNG data URL for UI receipt/bill modals
+ */
+export async function getTransparentPrintLogoDataUrl(logoUrl) {
+  const src = String(logoUrl || '').trim();
+  if (!src) return '';
+  if (transparentLogoCache.has(src)) {
+    return transparentLogoCache.get(src);
+  }
+  const canvas = await buildTransparentLogoCanvas(src, 112);
+  if (!canvas) return src;
+  try {
+    const outUrl = canvas.toDataURL('image/png');
+    transparentLogoCache.set(src, outUrl);
+    return outUrl;
+  } catch {
+    return src;
+  }
+}
+
+function wrapCanvasTextLines(ctx, text, maxWidth) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const words = clean.split(' ');
+  const lines = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+async function encodeCanvasToEscPosRaster(canvas) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const width = canvas.width;
+  const height = canvas.height;
+  const widthBytes = Math.ceil(width / 8);
+  const { data } = ctx.getImageData(0, 0, width, height);
+  const rasterData = new Uint8Array(widthBytes * height);
+  for (let y = 0; y < height; y++) {
+    for (let xByte = 0; xByte < widthBytes; xByte++) {
+      let byteVal = 0;
+      for (let bit = 0; bit < 8; bit++) {
+        const x = xByte * 8 + bit;
+        if (x >= width) continue;
+        const idx = (y * width + x) * 4;
+        const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+        if (lum < 168) {
+          byteVal |= (0x80 >> bit);
+        }
+      }
+      rasterData[y * widthBytes + xByte] = byteVal;
+    }
+  }
+
+  const header = new Uint8Array([
+    0x1d, 0x76, 0x30, 0x00,
+    widthBytes & 0xff, (widthBytes >> 8) & 0xff,
+    height & 0xff, (height >> 8) & 0xff
+  ]);
+  return concatUint8Arrays([header, rasterData]);
+}
+
+/**
+ * Render full 58mm (384-dot) or 80mm (576-dot) receipt header onto canvas as ESC/POS GS v 0 raster bytes:
+ * Uses custom pre-designed outlet printer header banner when configured (e.g. Mysuru Express),
+ * otherwise renders transparent restaurant logo on the LEFT + Title/Tagline/Address on the RIGHT.
+ */
+async function buildThermalHeaderRasterEscPos(restaurant, targetDots = 384) {
+  if (typeof document === 'undefined') return null;
+
+  const width = targetDots >= 500 ? 576 : 384;
+  const customBannerSrc = String(
+    restaurant?.printerHeaderImage ||
+    (restaurant?.id === 'mysuru-express' ? '/mysuru-express-printer-header.png' : '')
+  ).trim();
+
+  if (customBannerSrc) {
+    const bannerKey = `banner::${width}::${customBannerSrc}`;
+    if (headerRasterCache.has(bannerKey)) {
+      return headerRasterCache.get(bannerKey);
+    }
+    const bannerImg = await loadLogoImage(customBannerSrc);
+    if (bannerImg) {
+      try {
+        const iw = bannerImg.naturalWidth || bannerImg.width || width;
+        const ih = bannerImg.naturalHeight || bannerImg.height || 98;
+        const height = Math.max(24, Math.round(ih * (width / iw)));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(bannerImg, 0, 0, width, height);
+          const cmd = await encodeCanvasToEscPosRaster(canvas);
+          if (cmd) {
+            headerRasterCache.set(bannerKey, cmd);
+            return cmd;
+          }
+        }
+      } catch {
+        // Fallback cleanly to generated header below
+      }
+    }
+  }
+
+  const logoSrc = String(restaurant?.logo || restaurant?.logoWhite || '').trim();
+  if (!logoSrc) return null;
+
+  const { displayName, detailEntries } = getThermalHeaderMeta(restaurant, width >= 500 ? 48 : 32);
+  const cacheKey = `${logoSrc}::${width}::${displayName}::${detailEntries.map(d => d.text).join('|')}`;
+  if (headerRasterCache.has(cacheKey)) {
+    return headerRasterCache.get(cacheKey);
+  }
+
+  const logoSize = width >= 500 ? 116 : 86;
+  const logoCanvas = await buildTransparentLogoCanvas(logoSrc, logoSize);
+  if (!logoCanvas) return null;
+
+  try {
+    const logoX = width >= 500 ? 8 : 4;
+    const textX = logoX + logoSize + (width >= 500 ? 16 : 12);
+    const textMaxWidth = width - textX - 6;
+
+    const measureCanvas = document.createElement('canvas');
+    measureCanvas.width = width;
+    measureCanvas.height = 200;
+    const mCtx = measureCanvas.getContext('2d');
+    if (!mCtx) return null;
+
+    // Fit restaurant title nicely on right side
+    let titleFontSize = width >= 500 ? 34 : 25;
+    const minTitleFontSize = width >= 500 ? 22 : 18;
+    while (titleFontSize > minTitleFontSize) {
+      mCtx.font = `800 ${titleFontSize}px "Arial Narrow", "Helvetica Neue", Arial, sans-serif`;
+      if (mCtx.measureText(displayName).width <= textMaxWidth) break;
+      titleFontSize -= 1;
+    }
+    mCtx.font = `800 ${titleFontSize}px "Arial Narrow", "Helvetica Neue", Arial, sans-serif`;
+    const titleLines = wrapCanvasTextLines(mCtx, displayName, textMaxWidth);
+    const titleLineHeight = Math.round(titleFontSize * 1.15);
+
+    const detailFontSize = width >= 500 ? 20 : 16;
+    const detailLineHeight = width >= 500 ? 25 : 20;
+    mCtx.font = `700 ${detailFontSize}px "Helvetica Neue", Arial, sans-serif`;
+    const detailLines = [];
+    detailEntries.forEach(({ text }) => {
+      wrapCanvasTextLines(mCtx, text, textMaxWidth).forEach(line => detailLines.push(line));
+    });
+
+    const totalTextHeight =
+      titleLines.length * titleLineHeight +
+      (detailLines.length > 0 ? 4 + detailLines.length * detailLineHeight : 0);
+
+    const height = Math.max(logoSize + 8, Math.ceil(totalTextHeight) + 12);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    // Pure white thermal paper background
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, width, height);
+
+    // Draw transparent black-ink logo centered vertically on the LEFT
+    const logoY = Math.floor((height - logoSize) / 2);
+    ctx.drawImage(logoCanvas, logoX, logoY);
+
+    // Draw restaurant name + tagline + address vertically centered on the RIGHT
+    let cursorY = Math.max(4, Math.floor((height - totalTextHeight) / 2));
+    ctx.fillStyle = '#000000';
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+
+    ctx.font = `800 ${titleFontSize}px "Arial Narrow", "Helvetica Neue", Arial, sans-serif`;
+    titleLines.forEach(line => {
+      ctx.fillText(line, textX, cursorY);
+      cursorY += titleLineHeight;
+    });
+
+    if (detailLines.length > 0) {
+      cursorY += 4;
+      ctx.font = `700 ${detailFontSize}px "Helvetica Neue", Arial, sans-serif`;
+      detailLines.forEach(line => {
+        ctx.fillText(line, textX, cursorY);
+        cursorY += detailLineHeight;
+      });
+    }
+
+    const cmd = await encodeCanvasToEscPosRaster(canvas);
+    if (!cmd) return null;
+    headerRasterCache.set(cacheKey, cmd);
+    return cmd;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build raw ESC/POS binary command buffer for 58mm (32-col) or 80mm (48-col, Auto-Cut) thermal printers
+ */
+export function buildEscPosBuffer(order, restaurant, headerRasterBytes = null, paperWidth = '58mm') {
   const encoder = new TextEncoder();
-  const branchName = restaurant?.branchName || '';
-  const restName = restaurant?.name || 'THE COURT OF CRAVINGS';
+  const cols = paperWidth === '80mm' ? 48 : 32;
+  const sepEq = '='.repeat(cols);
+  const sepDash = '-'.repeat(cols);
+  const qtyColWidth = 3;
+  const priceColWidth = paperWidth === '80mm' ? 9 : 7;
+  const itemColWidth = cols - 1 - qtyColWidth - 1 - priceColWidth;
+
+  const { titleLines, detailEntries } = getThermalHeaderMeta(restaurant, cols);
   const { dateOnly, timeOnly } = formatReceiptDateTime(order.createdAt);
 
   const parts = [];
@@ -177,29 +621,29 @@ export function buildEscPosBuffer(order, restaurant) {
   // ESC a 1 : Center align
   parts.push(new Uint8Array([0x1b, 0x61, 0x01]));
 
-  // ESC E 1 + GS ! 0x01 : Bold + Double Height only (keeps full 32 chars so cafe name stays on 1 line)
-  parts.push(new Uint8Array([0x1b, 0x45, 0x01]));
-  parts.push(new Uint8Array([0x1d, 0x21, 0x01]));
-  parts.push(encoder.encode(`${restName}\r\n`));
+  if (headerRasterBytes && headerRasterBytes.length > 0) {
+    // Full side-by-side header (Transparent Logo LEFT + Restaurant Name & Details RIGHT)
+    parts.push(headerRasterBytes);
+    parts.push(encoder.encode('\r\n'));
+  } else {
+    // Fallback centered text header when no logo image is available
+    parts.push(new Uint8Array([0x1b, 0x45, 0x01]));
+    parts.push(new Uint8Array([0x1d, 0x21, 0x01]));
+    titleLines.forEach(line => {
+      parts.push(encoder.encode(`${line}\r\n`));
+    });
 
-  // GS ! 0x00 + ESC E 0 : Normal size & normal weight for optional branch, contact, and veg tagline
-  parts.push(new Uint8Array([0x1d, 0x21, 0x00]));
-  parts.push(new Uint8Array([0x1b, 0x45, 0x00]));
-  if (branchName) {
-    parts.push(encoder.encode(`${branchName}\r\n`));
-  }
-  if (restaurant?.address) {
-    parts.push(encoder.encode(`${String(restaurant.address).trim()}\r\n`));
-  }
-  if (restaurant?.phone) {
-    parts.push(encoder.encode(`Ph: ${String(restaurant.phone).trim()}\r\n`));
-  }
-  if (restaurant?.gstin) {
-    parts.push(encoder.encode(`GSTIN: ${String(restaurant.gstin).trim()}\r\n`));
-  }
-  parts.push(encoder.encode('100% Pure Vegetarian\r\n'));
+    parts.push(new Uint8Array([0x1d, 0x21, 0x00]));
+    parts.push(new Uint8Array([0x1b, 0x45, 0x00]));
+    parts.push(new Uint8Array([0x1b, 0x47, 0x00]));
+    parts.push(new Uint8Array([0x1b, 0x21, 0x00]));
 
-  parts.push(encoder.encode('================================\r\n'));
+    detailEntries.forEach(({ text }) => {
+      parts.push(encoder.encode(`${text}\r\n`));
+    });
+  }
+
+  parts.push(encoder.encode(`${sepEq}\r\n`));
 
   // ESC a 0 : Left align
   parts.push(new Uint8Array([0x1b, 0x61, 0x00]));
@@ -208,43 +652,40 @@ export function buildEscPosBuffer(order, restaurant) {
     : order.orderSource === 'cafe-pos'
     ? 'Counter POS'
     : `Table ${order.tableNo || 'N/A'}`;
-  parts.push(encoder.encode(`${formatTwoColumns(`Token: #${order.id}`, rightOrderTag)}\r\n`));
-  parts.push(encoder.encode(`${formatTwoColumns(`Date: ${dateOnly}`, timeOnly)}\r\n`));
+  parts.push(encoder.encode(`${formatTwoColumns(`Token: #${order.id}`, rightOrderTag, cols)}\r\n`));
+  parts.push(encoder.encode(`${formatTwoColumns(`Date: ${dateOnly}`, timeOnly, cols)}\r\n`));
   if (order.paymentMethod === 'cash' || order.paymentMethod === 'upi') {
     const payLabel = order.paymentMethod === 'upi' ? 'ONLINE (UPI)' : 'CASH';
-    parts.push(encoder.encode(`${formatTwoColumns('Payment Mode:', payLabel)}\r\n`));
+    parts.push(encoder.encode(`${formatTwoColumns('Payment Mode:', payLabel, cols)}\r\n`));
   }
-  parts.push(encoder.encode('--------------------------------\r\n'));
+  parts.push(encoder.encode(`${sepDash}\r\n`));
 
-  // ESC E 1 : Bold Table Header in standard Font A (20 / 3 / 7 on 32 chars)
-  parts.push(new Uint8Array([0x1b, 0x45, 0x01]));
-  parts.push(encoder.encode(`${'Item'.padEnd(20)} ${'Qty'.padStart(3)} ${'Total'.padStart(7)}\r\n`));
-  parts.push(new Uint8Array([0x1b, 0x45, 0x00]));
-  parts.push(encoder.encode('--------------------------------\r\n'));
+  // Clean Table Header in standard crisp Font A (no smudged bold)
+  parts.push(encoder.encode(`${'Item'.padEnd(itemColWidth)} ${'Qty'.padStart(qtyColWidth)} ${'Total'.padStart(priceColWidth)}\r\n`));
+  parts.push(encoder.encode(`${sepDash}\r\n`));
 
-  // Item List in standard 32-col Font A with straight Qty and straight "Rs." column
+  // Item List in standard Font A with straight Qty and straight "Rs." column
   (order.items || []).forEach(it => {
     const itemTotal = (it.price || 0) * (it.quantity || 1);
-    parts.push(encoder.encode(`${formatItemRow(it.name, it.quantity || 1, itemTotal, 32, 'Rs.')}\r\n`));
+    parts.push(encoder.encode(`${formatItemRow(it.name, it.quantity || 1, itemTotal, cols, 'Rs.', priceColWidth, qtyColWidth)}\r\n`));
   });
 
-  parts.push(encoder.encode('--------------------------------\r\n'));
-  parts.push(encoder.encode(`${formatTwoColumns('Subtotal:', formatFixedPrice('Rs.', order.totalAmount || 0, 7))}\r\n`));
-  parts.push(encoder.encode(`${formatTwoColumns('Taxes / Charges:', 'Included')}\r\n`));
-  parts.push(encoder.encode('--------------------------------\r\n'));
+  parts.push(encoder.encode(`${sepDash}\r\n`));
+  parts.push(encoder.encode(`${formatTwoColumns('Subtotal:', formatFixedPrice('Rs.', order.totalAmount || 0, priceColWidth), cols)}\r\n`));
+  parts.push(encoder.encode(`${sepDash}\r\n`));
 
   // Grand Total - Double Height & Bold with straight Rs. spacing
   parts.push(new Uint8Array([0x1b, 0x45, 0x01])); // Bold
   parts.push(new Uint8Array([0x1d, 0x21, 0x01])); // Double Height
-  parts.push(encoder.encode(`${formatTwoColumns('TOTAL BILL:', formatFixedPrice('Rs.', order.totalAmount || 0, 7))}\r\n`));
+  parts.push(encoder.encode(`${formatTwoColumns('TOTAL BILL:', formatFixedPrice('Rs.', order.totalAmount || 0, priceColWidth), cols)}\r\n`));
   parts.push(new Uint8Array([0x1d, 0x21, 0x00])); // Normal
   parts.push(new Uint8Array([0x1b, 0x45, 0x00])); // Bold OFF
 
-  parts.push(encoder.encode('================================\r\n'));
+  parts.push(encoder.encode(`${sepEq}\r\n`));
 
   if (order.notes) {
     parts.push(encoder.encode(`Kitchen Note: ${order.notes}\r\n`));
-    parts.push(encoder.encode('--------------------------------\r\n'));
+    parts.push(encoder.encode(`${sepDash}\r\n`));
   }
 
   // Footer: Center
@@ -252,8 +693,13 @@ export function buildEscPosBuffer(order, restaurant) {
   parts.push(encoder.encode('Thank you for dining with us!\r\n'));
   parts.push(encoder.encode('Please visit again\r\n'));
 
-  // Minimal feed (2 lines) so text clears the tear bar without wasting blank paper
-  parts.push(new Uint8Array([0x1b, 0x64, 0x02]));
+  if (paperWidth === '80mm') {
+    // Feed past tear bar + GS V 66 0 partial auto-cut for 80mm autocut printers (Helett H80I)
+    parts.push(new Uint8Array([0x1b, 0x64, 0x04, 0x1d, 0x56, 0x42, 0x00]));
+  } else {
+    // Minimal feed (2 lines) so text clears the tear bar without wasting blank paper
+    parts.push(new Uint8Array([0x1b, 0x64, 0x02]));
+  }
 
   return concatUint8Arrays(parts);
 }
@@ -290,8 +736,8 @@ export function buildBusinessReportEscPosBuffer({
   metrics = {}
 }) {
   const encoder = new TextEncoder();
-  const branchName = restaurant?.branchName || '';
-  const restName = restaurant?.name || 'The Court Of Cravings';
+  const { titleLines } = getThermalHeaderMeta(restaurant);
+  const branchName = String(restaurant?.branchName || '').replace(/[^\x20-\x7E]/g, '').trim();
   const { dateOnly, timeOnly } = formatReceiptDateTime(new Date().toISOString());
 
   const dayGroups = groupOrdersByDay(filteredOrders);
@@ -313,10 +759,14 @@ export function buildBusinessReportEscPosBuffer({
 
   // Cafe Header matching Customer Bill style
   parts.push(new Uint8Array([0x1b, 0x45, 0x01, 0x1d, 0x21, 0x01]));
-  parts.push(encoder.encode(`${restName}\r\n`));
+  titleLines.forEach(line => {
+    parts.push(encoder.encode(`${line}\r\n`));
+  });
   parts.push(new Uint8Array([0x1d, 0x21, 0x00, 0x1b, 0x45, 0x00]));
   if (branchName) {
-    parts.push(encoder.encode(`${branchName}\r\n`));
+    wrapThermalText(branchName, 32).forEach(line => {
+      parts.push(encoder.encode(`${line}\r\n`));
+    });
   }
   parts.push(encoder.encode('BUSINESS SALES REPORT\r\n'));
   parts.push(encoder.encode('================================\r\n'));
@@ -400,6 +850,104 @@ export function buildBusinessReportEscPosBuffer({
 }
 
 let activeSerialPort = null;
+let selectedSerialPort = null;
+let serialWriteMutex = Promise.resolve();
+let lastWorkingSerialBaud = 115200;
+
+function runSerialExclusive(fn) {
+  const next = serialWriteMutex.then(fn, fn);
+  serialWriteMutex = next.catch(() => {});
+  return next;
+}
+
+function pickBestAuthorizedSerialPort(ports = []) {
+  if (!Array.isArray(ports) || ports.length === 0) return null;
+  const connectedPorts = ports.filter(p => p && p.connected !== false);
+  const pool = connectedPorts.length > 0 ? connectedPorts : ports;
+
+  // Prefer actual Bluetooth SPP or USB serial adapters over OS dummy ports like Bluetooth-Incoming-Port
+  const identified = pool.find(p => {
+    const info = typeof p.getInfo === 'function' ? p.getInfo() : {};
+    return Boolean(info?.bluetoothServiceClassId || info?.usbVendorId);
+  });
+  if (identified) return identified;
+
+  // If multiple virtual/cu ports exist without IDs, prefer the most recently added port
+  return pool[pool.length - 1];
+}
+
+export async function selectSerialPrinterPort() {
+  if (typeof navigator === 'undefined' || !navigator.serial) {
+    throw new Error('Web Serial is not supported in this browser. Please use Google Chrome.');
+  }
+  const port = await navigator.serial.requestPort();
+  selectedSerialPort = port;
+  return true;
+}
+
+async function openSerialWithFallback(port) {
+  if (port.readable && port.writable) {
+    return;
+  }
+  if (port.readable || port.writable) {
+    try {
+      await withBleTimeout(port.close(), 3000, 'Serial port close timed out');
+    } catch {
+      // ignore stale close
+    }
+  }
+
+  const bauds = Array.from(new Set([lastWorkingSerialBaud, 115200, 9600, 460800]));
+  let lastErr = null;
+  for (const baudRate of bauds) {
+    try {
+      await withBleTimeout(
+        port.open({ baudRate }),
+        6000,
+        'Serial printer port took too long to open. Turn printer OFF/ON and retry.'
+      );
+      lastWorkingSerialBaud = baudRate;
+      return;
+    } catch (err) {
+      const msg = String(err?.message || '');
+      if (msg.includes('already open') || msg.includes('is open')) {
+        return;
+      }
+      if (msg.includes('already in progress')) {
+        await new Promise(res => setTimeout(res, 700));
+        if (port.readable || port.writable) return;
+        throw new Error('Serial printer port is busy opening. Wait a second and click Print Bill again.', { cause: err });
+      }
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('Could not open serial printer port.');
+}
+
+async function writeSerialBufferSafely(port, buffer) {
+  let writer = null;
+  try {
+    writer = port.writable.getWriter();
+    await withBleTimeout(
+      writer.write(buffer),
+      10000,
+      'Printer did not respond while sending bill. Turn printer OFF/ON or change Serial Port.'
+    );
+    await withBleTimeout(
+      writer.close(),
+      10000,
+      'Bluetooth/Serial transfer timed out before finishing. Check Seznik Veer power or click Change Port.'
+    );
+  } finally {
+    if (writer) {
+      try {
+        writer.releaseLock();
+      } catch {
+        // ignore lock release
+      }
+    }
+  }
+}
 
 /**
  * Send any ESC/POS binary buffer over Web Serial (Desktop Chrome/Edge)
@@ -409,87 +957,290 @@ async function sendBufferViaWebSerial(buffer, onStatusUpdate = () => {}, forceSe
     throw new Error('Web Serial is not supported in this browser. Please use Google Chrome.');
   }
 
-  let port = activeSerialPort;
+  return runSerialExclusive(async () => {
+    let port = forceSelect ? null : (selectedSerialPort || activeSerialPort);
 
-  // 1. If no active port or user requested re-select
-  if (!port || forceSelect) {
-    if (!forceSelect) {
-      try {
-        const authorizedPorts = await navigator.serial.getPorts();
-        if (authorizedPorts && authorizedPorts.length > 0) {
-          port = authorizedPorts[0];
-        }
-      } catch {
-        // fallback
-      }
-    }
-
-    if (!port) {
-      onStatusUpdate('Click Seznik-Veer_3689 and click Connect...');
-      port = await navigator.serial.requestPort();
-    }
-  }
-
-  onStatusUpdate('Connecting at 460800 baud...');
-
-  if (port.readable || port.writable) {
-    try {
-      await port.close();
-    } catch {
-      // ignore
-    }
-  }
-
-  // Open port at exact Seznik hardware baud rate: 460800
-  try {
-    await port.open({ baudRate: 460800 });
-  } catch (openErr) {
-    const msg = openErr?.message || '';
-    if (!msg.includes('already open') && !msg.includes('is open')) {
-      try {
-        await port.open({ baudRate: 115200 });
-      } catch {
+    // 1. If no active port or user requested re-select
+    if (!port || forceSelect) {
+      if (!forceSelect) {
         try {
-          await port.open({ baudRate: 9600 });
+          const authorizedPorts = await navigator.serial.getPorts();
+          port = pickBestAuthorizedSerialPort(authorizedPorts);
+          if (port) {
+            selectedSerialPort = port;
+          }
         } catch {
-          throw openErr;
+          // fallback
         }
       }
+
+      if (!port) {
+        onStatusUpdate('Select Seznik-Veer printer port and click Connect...');
+        port = await navigator.serial.requestPort();
+        selectedSerialPort = port;
+      }
+    }
+
+    onStatusUpdate('Connecting to thermal printer...');
+
+    try {
+      await openSerialWithFallback(port);
+
+      try {
+        await withBleTimeout(
+          port.setSignals({ dataTerminalReady: true, requestToSend: true }),
+          1500,
+          'Signal set skipped'
+        );
+      } catch (sigErr) {
+        console.warn('Signal set skipped:', sigErr);
+      }
+
+      activeSerialPort = port;
+
+      onStatusUpdate('Printing to Seznik Veer...');
+      await writeSerialBufferSafely(port, buffer);
+
+      // Allow Bluetooth RFCOMM radio buffer to fully transmit over the air
+      await new Promise(res => setTimeout(res, 1200));
+
+      onStatusUpdate('Print complete!');
+      return true;
+    } catch (err) {
+      activeSerialPort = null;
+      if (selectedSerialPort === port) {
+        selectedSerialPort = null;
+      }
+      throw err;
+    } finally {
+      try {
+        await withBleTimeout(port.close(), 3500, 'Port close timed out');
+      } catch (closeErr) {
+        console.warn('Port close error:', closeErr);
+      }
+      if (activeSerialPort === port) {
+        activeSerialPort = null;
+      }
+    }
+  });
+}
+
+export async function buildEscPosBufferWithLogo(order, restaurant) {
+  const paperWidth = getPrinterPaperWidth(restaurant?.id);
+  const targetDots = paperWidth === '80mm' ? 576 : 384;
+  const headerRasterBytes = await buildThermalHeaderRasterEscPos(restaurant, targetDots);
+  return buildEscPosBuffer(order, restaurant, headerRasterBytes, paperWidth);
+}
+
+function escapeReceiptHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function resolveInlineReceiptImageUrl(src) {
+  const raw = String(src || '').trim();
+  if (!raw || typeof window === 'undefined') return '';
+  if (raw.startsWith('data:')) return raw;
+  const img = await loadLogoImage(raw);
+  if (img) {
+    try {
+      const iw = img.naturalWidth || img.width || 384;
+      const ih = img.naturalHeight || img.height || 100;
+      const canvas = document.createElement('canvas');
+      canvas.width = iw;
+      canvas.height = ih;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, iw, ih);
+        ctx.drawImage(img, 0, 0, iw, ih);
+        return canvas.toDataURL('image/png');
+      }
+    } catch {
+      // fall through to absolute URL
     }
   }
-
   try {
-    await port.setSignals({ dataTerminalReady: true, requestToSend: true });
-  } catch (sigErr) {
-    console.warn('Signal set skipped:', sigErr);
+    return new URL(raw, window.location.origin).href;
+  } catch {
+    return raw;
+  }
+}
+
+export async function buildWindowsThermalReceiptHtml(order, restaurant, paperWidth = '80mm') {
+  const is80 = paperWidth === '80mm';
+  const paperMm = is80 ? 80 : 58;
+  const printableMm = is80 ? 72 : 48;
+  const { titleLines, detailEntries } = getThermalHeaderMeta(restaurant, is80 ? 48 : 32);
+  const { dateOnly, timeOnly } = formatReceiptDateTime(order.createdAt);
+  const currency = restaurant?.currency || '₹';
+
+  const customBannerSrc = String(
+    restaurant?.printerHeaderImage ||
+    (restaurant?.id === 'mysuru-express' ? '/mysuru-express-printer-header.png' : '')
+  ).trim();
+  const resolvedBannerUrl = customBannerSrc ? await resolveInlineReceiptImageUrl(customBannerSrc) : '';
+  const fallbackLogoRaw = !resolvedBannerUrl ? String(restaurant?.logo || restaurant?.logoWhite || '').trim() : '';
+  const resolvedLogoUrl = fallbackLogoRaw ? await getTransparentPrintLogoDataUrl(fallbackLogoRaw) : '';
+
+  const rightOrderTag = order.orderType === 'hd'
+    ? 'COC HD'
+    : order.orderSource === 'cafe-pos'
+    ? 'Counter POS'
+    : `Table ${order.tableNo || 'N/A'}`;
+  const payLabel = order.paymentMethod === 'upi'
+    ? 'ONLINE (UPI)'
+    : order.paymentMethod === 'cash'
+    ? 'CASH'
+    : '';
+
+  const headerHtml = resolvedBannerUrl
+    ? `<div class="banner-wrap"><img src="${escapeReceiptHtml(resolvedBannerUrl)}" alt="${escapeReceiptHtml(restaurant?.name || 'Receipt Header')}" /></div>`
+    : `<div class="brand-row">
+         ${resolvedLogoUrl ? `<img class="brand-logo" src="${escapeReceiptHtml(resolvedLogoUrl)}" alt="" />` : ''}
+         <div class="brand-text">
+           <h1>${titleLines.map(escapeReceiptHtml).join('<br/>')}</h1>
+           ${detailEntries.map(d => `<p>${escapeReceiptHtml(d.text)}</p>`).join('')}
+         </div>
+       </div>`;
+
+  const itemsRows = (order.items || []).map((it) => {
+    const qty = it.quantity || 1;
+    const total = (it.price || 0) * qty;
+    return `
+      <tr>
+        <td class="col-item">${escapeReceiptHtml(it.name)}</td>
+        <td class="col-qty">x${qty}</td>
+        <td class="col-amt">${escapeReceiptHtml(`${currency}${total}`)}</td>
+      </tr>
+    `;
+  }).join('');
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  @page { size: ${paperMm}mm auto; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #fff;
+    color: #000;
+    font-family: "Segoe UI", Arial, sans-serif;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .slip {
+    width: ${printableMm}mm;
+    margin: 0 auto;
+    padding: 2mm 1mm 4mm;
+    font-size: ${is80 ? '12.5px' : '10.5px'};
+    line-height: 1.35;
+  }
+  .banner-wrap { text-align: center; margin-bottom: 4px; }
+  .banner-wrap img { width: 100%; height: auto; display: block; }
+  .brand-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .brand-logo { width: ${is80 ? '54px' : '40px'}; height: ${is80 ? '54px' : '40px'}; object-fit: contain; flex-shrink: 0; }
+  .brand-text h1 { margin: 0 0 2px; font-size: ${is80 ? '15px' : '12px'}; font-weight: 800; line-height: 1.15; }
+  .brand-text p { margin: 0; font-size: ${is80 ? '10px' : '8.5px'}; font-weight: 600; }
+  .sep-eq { border-top: 2px solid #000; margin: 5px 0; }
+  .sep-dash { border-top: 1px dashed #000; margin: 4px 0; }
+  .meta-row { display: flex; justify-content: space-between; font-weight: 600; font-size: ${is80 ? '11.5px' : '9.5px'}; margin: 1.5px 0; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th { text-align: left; font-weight: 800; font-size: ${is80 ? '11.5px' : '9.5px'}; padding: 2px 0; }
+  td { padding: 2.5px 0; vertical-align: top; font-weight: 600; }
+  .col-item { width: 60%; word-break: break-word; padding-right: 4px; }
+  .col-qty { width: 14%; text-align: center; white-space: nowrap; }
+  .col-amt { width: 26%; text-align: right; white-space: nowrap; }
+  .total-row { display: flex; justify-content: space-between; align-items: baseline; font-size: ${is80 ? '15.5px' : '13px'}; font-weight: 900; padding: 2px 0; }
+  .note-box { font-size: ${is80 ? '11px' : '9.5px'}; font-weight: 700; margin: 3px 0; }
+  .footer { text-align: center; font-size: ${is80 ? '11px' : '9.5px'}; font-weight: 600; margin-top: 4px; }
+</style>
+</head>
+<body>
+  <div class="slip">
+    ${headerHtml}
+    <div class="sep-eq"></div>
+    <div class="meta-row"><span>Token: #${escapeReceiptHtml(order.id)}</span><span>${escapeReceiptHtml(rightOrderTag)}</span></div>
+    <div class="meta-row"><span>Date: ${escapeReceiptHtml(dateOnly)}</span><span>${escapeReceiptHtml(timeOnly)}</span></div>
+    ${payLabel ? `<div class="meta-row"><span>Payment Mode:</span><span>${escapeReceiptHtml(payLabel)}</span></div>` : ''}
+    <div class="sep-dash"></div>
+    <table>
+      <thead>
+        <tr>
+          <th class="col-item">Item</th>
+          <th class="col-qty">Qty</th>
+          <th class="col-amt">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${itemsRows}
+      </tbody>
+    </table>
+    <div class="sep-dash"></div>
+    <div class="meta-row"><span>Subtotal:</span><span>${escapeReceiptHtml(`${currency}${order.totalAmount || 0}`)}</span></div>
+    <div class="sep-dash"></div>
+    <div class="total-row"><span>TOTAL BILL:</span><span>${escapeReceiptHtml(`${currency}${order.totalAmount || 0}`)}</span></div>
+    <div class="sep-eq"></div>
+    ${order.notes ? `<div class="note-box">Kitchen Note: ${escapeReceiptHtml(order.notes)}</div><div class="sep-dash"></div>` : ''}
+    <div class="footer">
+      <div>Thank you for dining with us!</div>
+      <div>Please visit again</div>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+export async function printViaWindowsUsb(order, restaurant, onStatusUpdate = () => {}) {
+  if (!isWindowsDesktopApp()) {
+    throw new Error('Windows USB Silent Printer is only available inside the Windows desktop app.');
   }
 
-  activeSerialPort = port;
+  const paperWidth = getPrinterPaperWidth(restaurant?.id);
+  const paperWidthMm = paperWidth === '80mm' ? 80 : 58;
 
-  onStatusUpdate('Printing to Seznik Veer...');
-  const writer = port.writable.getWriter();
-  await writer.write(buffer);
-  await writer.close();
-
-  // Allow Bluetooth RFCOMM radio buffer to fully transmit over the air
-  await new Promise(res => setTimeout(res, 1200));
-
-  try {
-    await port.close();
-  } catch (closeErr) {
-    console.warn('Port close error:', closeErr);
+  onStatusUpdate('Detecting Windows USB thermal printer...');
+  const printers = await listWindowsThermalPrinters();
+  if (!Array.isArray(printers) || printers.length === 0) {
+    throw new Error('No Windows printer found. Install the Helett H80I USB driver on Windows and plug in the printer.');
   }
-  activeSerialPort = null;
 
-  onStatusUpdate('Print complete!');
-  return true;
+  const savedName = getSavedWindowsPrinter(restaurant?.id);
+  let target = savedName ? printers.find(p => p.name === savedName) : null;
+  if (!target) {
+    const thermalPattern = /helett|h80|pos-?80|pos80|80mm|thermal|xprinter|seznik|receipt/i;
+    target =
+      printers.find(p => thermalPattern.test(`${p.name} ${p.displayName} ${p.description}`)) ||
+      printers.find(p => p.isDefault) ||
+      printers[0];
+  }
+
+  const printerLabel = target.displayName || target.name;
+  onStatusUpdate(`Printing (${paperWidth}) to ${printerLabel}...`);
+
+  const html = await buildWindowsThermalReceiptHtml(order, restaurant, paperWidth);
+  await window.MyfoodcartWindowsPrinter.printReceiptHtml({
+    html,
+    printerName: target.name,
+    paperWidthMm
+  });
+
+  const doneMsg = `Printed (${paperWidth}) to ${printerLabel}!`;
+  onStatusUpdate(doneMsg);
+  return doneMsg;
 }
 
 /**
  * Print via Web Serial API (Chrome/Edge on Mac, Windows, Linux)
  */
 export async function printViaWebSerial(order, restaurant, onStatusUpdate = () => {}, forceSelect = false) {
-  const buffer = buildEscPosBuffer(order, restaurant);
+  const buffer = await buildEscPosBufferWithLogo(order, restaurant);
   return sendBufferViaWebSerial(buffer, onStatusUpdate, forceSelect);
 }
 
@@ -741,7 +1492,7 @@ async function sendBufferViaWebBluetooth(buffer, onStatusUpdate = () => {}) {
  * Print directly via Web Bluetooth (Google Chrome / Edge)
  */
 export async function printViaWebBluetooth(order, restaurant, onStatusUpdate = () => {}) {
-  const buffer = buildEscPosBuffer(order, restaurant);
+  const buffer = await buildEscPosBufferWithLogo(order, restaurant);
   return sendBufferViaWebBluetooth(buffer, onStatusUpdate);
 }
 
@@ -749,14 +1500,17 @@ export async function printViaWebBluetooth(order, restaurant, onStatusUpdate = (
  * Automatically print a freshly billed order using the best available thermal printer channel
  * (Reuses live persistent BLE, silently reconnects remembered BLE, Desktop Web Serial, or connects persistent BLE once cleanly)
  */
-export async function printOrderAutomatically(order, restaurant, onStatusUpdate = () => {}) {
+export async function printOrderAutomatically(order, restaurant, onStatusUpdate = () => {}, options = {}) {
   if (getAndroidNativePrinterBridge()) {
-    const buffer = buildEscPosBuffer(order, restaurant);
+    const buffer = await buildEscPosBufferWithLogo(order, restaurant);
     return sendBufferViaAndroidBridge(buffer, onStatusUpdate);
+  }
+  if (isWindowsDesktopApp() && !isPersistentBleConnected() && !options?.forceSelectSerial) {
+    return printViaWindowsUsb(order, restaurant, onStatusUpdate);
   }
   const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
   if (!isPersistentBleConnected() && !isAndroid && typeof navigator !== 'undefined' && navigator.serial) {
-    await printViaWebSerial(order, restaurant, onStatusUpdate);
+    await printViaWebSerial(order, restaurant, onStatusUpdate, Boolean(options?.forceSelectSerial));
     return 'Printed via Serial Printer!';
   }
   if (!isPersistentBleConnected() && typeof navigator !== 'undefined' && navigator.bluetooth) {
@@ -1041,40 +1795,38 @@ export async function connectPersistentSerialPrinter() {
 }
 
 async function writeBufferToSerial(buffer) {
-  if (!persistentSerialPort) {
-    await connectPersistentSerialPrinter();
-  }
-  const port = persistentSerialPort;
-  if (port.readable || port.writable) {
-    try { await port.close(); } catch { /* ignore */ }
-  }
-  try {
-    await port.open({ baudRate: 460800 });
-  } catch (openErr) {
-    const msg = openErr?.message || '';
-    if (!msg.includes('already open') && !msg.includes('is open')) {
-      try {
-        await port.open({ baudRate: 115200 });
-      } catch {
-        await port.open({ baudRate: 9600 });
-      }
+  return runSerialExclusive(async () => {
+    if (!persistentSerialPort) {
+      await connectPersistentSerialPrinter();
     }
-  }
-  try {
-    await port.setSignals({ dataTerminalReady: true, requestToSend: true });
-  } catch { /* ignore */ }
-  const writer = port.writable.getWriter();
-  await writer.write(buffer);
-  await writer.close();
-  await new Promise(res => setTimeout(res, 900));
-  try { await port.close(); } catch { /* ignore */ }
+    const port = persistentSerialPort;
+    try {
+      await openSerialWithFallback(port);
+      try {
+        await withBleTimeout(
+          port.setSignals({ dataTerminalReady: true, requestToSend: true }),
+          1500,
+          'Signal set skipped'
+        );
+      } catch { /* ignore */ }
+      await writeSerialBufferSafely(port, buffer);
+      await new Promise(res => setTimeout(res, 900));
+    } catch (err) {
+      persistentSerialPort = null;
+      throw err;
+    } finally {
+      try {
+        await withBleTimeout(port.close(), 2500, 'Port close timed out');
+      } catch { /* ignore */ }
+    }
+  });
 }
 
 /**
  * Print full Customer Bill silently using active Auto-Print mode ('rawbt-ws' | 'ble' | 'serial')
  */
 export async function printBillAuto(order, restaurant, mode = 'rawbt-ws') {
-  const buffer = buildEscPosBuffer(order, restaurant);
+  const buffer = await buildEscPosBufferWithLogo(order, restaurant);
   if (mode === 'rawbt-ws') {
     return sendEscPosViaRawBtWebSocket(buffer);
   }
