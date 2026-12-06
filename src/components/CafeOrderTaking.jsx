@@ -69,7 +69,8 @@ export default function CafeOrderTaking({
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState(() => {
     if (typeof window === 'undefined') return 'list';
-    return localStorage.getItem(POS_VIEW_MODE_KEY) === 'grid' ? 'grid' : 'list';
+    const stored = localStorage.getItem(POS_VIEW_MODE_KEY);
+    return stored === 'grid' || stored === 'grid-8' ? stored : 'list';
   });
   const handleSetViewMode = (mode) => {
     setViewMode(mode);
@@ -613,7 +614,7 @@ export default function CafeOrderTaking({
                   </button>
                 )}
               </div>
-              <MenuViewToggle viewMode={viewMode} onChange={handleSetViewMode} idPrefix="pos" />
+              <MenuViewToggle viewMode={viewMode} onChange={handleSetViewMode} idPrefix="pos" showGrid8 />
             </div>
 
             {!isHdMode ? (
@@ -698,7 +699,7 @@ export default function CafeOrderTaking({
                     <span>{catName}</span>
                   </div>
 
-                  <div className={`pos-dishes-grid ${viewMode === 'grid' ? 'grid-mode' : ''}`}>
+                  <div className={`pos-dishes-grid ${viewMode === 'grid-8' ? 'grid-8-mode' : viewMode === 'grid' ? 'grid-mode' : ''}`}>
                     {dishes.map(dish => (
                       <MenuDishCard
                         key={dish.id}
