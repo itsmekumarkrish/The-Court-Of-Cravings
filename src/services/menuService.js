@@ -339,10 +339,12 @@ export async function saveMenuDish(
     id = null,
     isCustom = false,
     name,
+    nameKn = '',
     category,
     categoryIcon = '🍽️',
     price,
     description = '',
+    descriptionKn = '',
     image = '',
     outOfStock = false
   },
@@ -351,9 +353,11 @@ export async function saveMenuDish(
   const isPrimary = outletId === PRIMARY_OUTLET_ID;
   const mode = isPrimary && menuType === 'hd' ? 'hd' : 'regular';
   const cleanName = String(name || '').trim();
+  const cleanNameKn = String(nameKn || '').trim();
   const cleanCategory = String(category || '').trim().toUpperCase();
   const numericPrice = Math.max(0, Number(price) || 0);
   const cleanDescription = String(description || '').trim();
+  const cleanDescriptionKn = String(descriptionKn || '').trim();
   const cleanImage = String(image || '').trim() || DEFAULT_FOOD_IMAGE;
 
   if (!cleanName) throw new Error('Please enter a food name.');
@@ -381,9 +385,11 @@ export async function saveMenuDish(
   if (id && isDefaultDish && !isCustom) {
     const patch = {
       name: cleanName,
+      nameKn: cleanNameKn,
       category: cleanCategory,
       price: numericPrice,
       description: cleanDescription,
+      descriptionKn: cleanDescriptionKn,
       image: cleanImage,
       outOfStock: Boolean(outOfStock),
       updatedAt: new Date().toISOString()
@@ -407,9 +413,11 @@ export async function saveMenuDish(
   const customDish = {
     id: dishId,
     name: cleanName,
+    nameKn: cleanNameKn,
     category: cleanCategory,
     price: numericPrice,
     description: cleanDescription,
+    descriptionKn: cleanDescriptionKn,
     image: cleanImage,
     outOfStock: Boolean(outOfStock),
     createdAt: bucket.addedItems[dishId]?.createdAt || new Date().toISOString(),

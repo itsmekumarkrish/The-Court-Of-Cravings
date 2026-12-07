@@ -1,5 +1,11 @@
 import React from 'react';
 import { Minus, Plus } from 'lucide-react';
+import {
+  normalizeMenuLanguage,
+  getMenuUi,
+  getLocalizedDishName,
+  getLocalizedDishDescription
+} from '../utils/menuLanguage';
 
 const FALLBACK_DISH_IMG = '/images/food/court-diyanvi_the_court_of_cravings.jpg';
 
@@ -14,8 +20,13 @@ export default function MenuDishCard({
   viewMode = 'list',
   cardId,
   addButtonId,
-  lazyImage = false
+  lazyImage = false,
+  language = 'en'
 }) {
+  const activeLang = normalizeMenuLanguage(language);
+  const ui = getMenuUi(activeLang);
+  const displayName = getLocalizedDishName(dish, activeLang);
+  const displayDescription = getLocalizedDishDescription(dish, activeLang);
   const isGrid = viewMode === 'grid' || viewMode === 'grid-6' || viewMode === 'grid-8';
 
   const handleImgError = (e) => {
@@ -31,15 +42,15 @@ export default function MenuDishCard({
       id={addButtonId}
     >
       <Plus size={14} strokeWidth={2.75} />
-      <span>ADD</span>
+      <span>{ui.add}</span>
     </button>
   ) : (
     <div className="stepper-row">
-      <button type="button" onClick={() => onUpdateQuantity(dish.id, -1)} aria-label={`Decrease ${dish.name}`}>
+      <button type="button" onClick={() => onUpdateQuantity(dish.id, -1)} aria-label={`Decrease ${displayName}`}>
         <Minus size={14} strokeWidth={2.75} />
       </button>
       <span className="stepper-val">{qty}</span>
-      <button type="button" onClick={() => onUpdateQuantity(dish.id, 1)} aria-label={`Increase ${dish.name}`}>
+      <button type="button" onClick={() => onUpdateQuantity(dish.id, 1)} aria-label={`Increase ${displayName}`}>
         <Plus size={14} strokeWidth={2.75} />
       </button>
     </div>
@@ -51,7 +62,7 @@ export default function MenuDishCard({
         <div className="grid-card-media">
           <img
             src={dish.image || FALLBACK_DISH_IMG}
-            alt={dish.name}
+            alt={displayName}
             className="grid-card-thumb"
             loading={lazyImage ? 'lazy' : undefined}
             decoding="async"
@@ -61,8 +72,8 @@ export default function MenuDishCard({
 
         <div className="grid-card-body">
           <div className="dish-title-row">
-            <span className="veg-symbol" title="100% Pure Veg" />
-            <h5 className="dish-item-title grid-card-title">{dish.name}</h5>
+            <span className="veg-symbol" title={ui.pureVeg} />
+            <h5 className="dish-item-title grid-card-title">{displayName}</h5>
           </div>
 
           <div className="grid-card-footer">
@@ -82,10 +93,10 @@ export default function MenuDishCard({
     <div className="dish-item-card" id={cardId}>
       <div className="dish-item-details">
         <div className="dish-title-row">
-          <span className="veg-symbol" title="100% Pure Veg" />
-          <h5 className="dish-item-title">{dish.name}</h5>
+          <span className="veg-symbol" title={ui.pureVeg} />
+          <h5 className="dish-item-title">{displayName}</h5>
         </div>
-        <p className="dish-item-desc">{dish.description}</p>
+        <p className="dish-item-desc">{displayDescription}</p>
         <span className="dish-item-price">
           {currency}{dish.price}
         </span>
@@ -94,7 +105,7 @@ export default function MenuDishCard({
       <div className="dish-item-media">
         <img
           src={dish.image || FALLBACK_DISH_IMG}
-          alt={dish.name}
+          alt={displayName}
           className="dish-thumb"
           loading={lazyImage ? 'lazy' : undefined}
           decoding="async"

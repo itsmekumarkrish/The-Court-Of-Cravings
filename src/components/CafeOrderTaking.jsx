@@ -25,6 +25,15 @@ import StaffAuthModal from './StaffAuthModal';
 import CategoryIcon from './CategoryIcon';
 import MenuDishCard from './MenuDishCard';
 import MenuViewToggle from './MenuViewToggle';
+import MenuLanguageToggle from './MenuLanguageToggle';
+import {
+  useMenuLanguage,
+  isKannadaSupportedOutlet,
+  getMenuUi,
+  getLocalizedCategoryLabel,
+  getLocalizedDishName,
+  matchesDishSearch
+} from '../utils/menuLanguage';
 import {
   Search, X, Banknote, Smartphone,
   Bluetooth, CheckCircle2, AlertCircle, Loader2, Trash2, Printer, Building2, Lock,
@@ -77,6 +86,7 @@ export default function CafeOrderTaking({
       localStorage.setItem(POS_VIEW_MODE_KEY, mode);
     }
   };
+  const [preferredMenuLang] = useMenuLanguage();
   const [cart, setCart] = useState({});
   const [orderNotes, setOrderNotes] = useState('');
   const [parcelCount, setParcelCount] = useState(0);
@@ -137,6 +147,10 @@ export default function CafeOrderTaking({
   const restaurant = useMemo(() => {
     return outlets.find(o => o.id === currentRestaurantId) || getOutletById(currentRestaurantId);
   }, [outlets, currentRestaurantId]);
+
+  const supportsKannada = isKannadaSupportedOutlet(restaurant?.id);
+  const menuLang = supportsKannada ? preferredMenuLang : 'en';
+  const ui = getMenuUi(menuLang);
 
   const rawOutletLogo = restaurant?.logo || restaurant?.logoWhite || '';
   const [transparentLogoUrl, setTransparentLogoUrl] = useState('');
@@ -218,17 +232,12 @@ export default function CafeOrderTaking({
   const filteredDishes = useMemo(() => {
     return rawDishes.filter(dish => {
       if (activeCategory !== 'ALL' && dish.category !== activeCategory) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        return (
-          dish.name.toLowerCase().includes(q) ||
-          dish.description.toLowerCase().includes(q) ||
-          dish.category.toLowerCase().includes(q)
-        );
+      if (searchQuery.trim() && !matchesDishSearch(dish, searchQuery, supportsKannada)) {
+        return false;
       }
       return true;
     });
-  }, [rawDishes, activeCategory, searchQuery]);
+  }, [rawDishes, activeCategory, searchQuery, supportsKannada]);
 
   const dishesByCategory = useMemo(() => {
     const groups = {};
@@ -251,12 +260,13 @@ export default function CafeOrderTaking({
         return {
           id: dish.id,
           name: dish.name,
+          displayName: getLocalizedDishName(dish, menuLang),
           price: dish.price,
           quantity
         };
       })
       .filter(Boolean);
-  }, [cart, rawDishes]);
+  }, [cart, rawDishes, menuLang]);
 
   const totalItemsCount = useMemo(() => {
     return cartItems.reduce((sum, item) => sum + item.quantity, 0);
@@ -353,9 +363,15 @@ export default function CafeOrderTaking({
     if (totalItemsCount === 0) return;
 
     const sendToKitchen = sendToKitchenEnabled && !isHdMode;
+    const englishBillItems = cartItems.map(({ id, name, price, quantity }) => ({
+      id,
+      name,
+      price,
+      quantity
+    }));
     const finalItems = parcelCount > 0
       ? [
-          ...cartItems,
+          ...englishBillItems,
           {
             id: 'parcel-charge',
             name: 'Parcel Charge',
@@ -363,7 +379,7 @@ export default function CafeOrderTaking({
             quantity: parcelCount
           }
         ]
-      : cartItems;
+      : englishBillItems;
 
     const newOrder = placeOrder({
       restaurantId: restaurant.id,
@@ -460,6 +476,8 @@ export default function CafeOrderTaking({
         </div>
 
         <div className="reports-toolbar-actions">
+          {supportsKannada && <MenuLanguageToggle idPrefix="pos" />}
+
           <button
             type="button"
             role="switch"
@@ -549,10 +567,10 @@ export default function CafeOrderTaking({
                   type="text"
                   placeholder={
                     isHdMode
-                      ? 'Search COC HD items...'
+                      ? ui.searchHd
                       : restaurant.hasCocHd
-                        ? 'Search tea, burgers, maggi, shakes...'
-                        : 'Search dishes or categories...'
+                        ? ui.searchCocDishes
+                        : ui.searchDishes
                   }
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -600,7 +618,7 @@ export default function CafeOrderTaking({
                           onClick={() => setSelectedCategory(category)}
                         >
                           <CategoryIcon category={category} icon={activeIcons[category]} size={13} />
-                          <span>{category}</span>
+                          <span>{getLocalizedCategoryLabel(category, menuLang)}</span>
                         </button>
                       );
                     })}
@@ -619,7 +637,7 @@ export default function CafeOrderTaking({
                         onClick={() => setSelectedHdCategory(category)}
                       >
                         <CategoryIcon category={category} icon={category === 'ALL' ? 'hotel' : activeIcons[category]} size={13} />
-                        <span>{category}</span>
+                        <span>{getLocalizedCategoryLabel(category, menuLang)}</span>
                       </button>
                     ))}
                   </div>
@@ -631,7 +649,7 @@ export default function CafeOrderTaking({
           <div className="pos-dishes-scroll">
             {Object.keys(dishesByCategory).length === 0 ? (
               <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#78716C', background: '#FFFFFF', borderRadius: '14px', border: '1px solid var(--color-border)' }}>
-                <p>No dishes found for "{searchQuery}".</p>
+                <p>{ui.noDishesFound} "{searchQuery}".</p>
                 <button
                   style={{ marginTop: '0.5rem', color: '#926E38', fontWeight: '700' }}
                   onClick={() => {
@@ -643,7 +661,7 @@ export default function CafeOrderTaking({
                     }
                   }}
                 >
-                  Reset Filters
+                  {ui.resetFilters}
                 </button>
               </div>
             ) : (
@@ -651,7 +669,7 @@ export default function CafeOrderTaking({
                 <div key={catName} style={{ marginBottom: '1rem' }}>
                   <div className="category-group-title" style={{ marginTop: 0 }}>
                     <CategoryIcon category={catName} icon={activeIcons[catName]} size={16} />
-                    <span>{catName}</span>
+                    <span>{getLocalizedCategoryLabel(catName, menuLang)}</span>
                   </div>
 
                   <div className={`pos-dishes-grid ${POS_GRID_CLASS[effectiveViewMode] || ''}`}>
@@ -665,6 +683,7 @@ export default function CafeOrderTaking({
                         viewMode={effectiveViewMode}
                         addButtonId={`pos-add-${dish.id}`}
                         lazyImage
+                        language={menuLang}
                       />
                     ))}
                   </div>
@@ -679,8 +698,8 @@ export default function CafeOrderTaking({
           <div className="pos-cart-card">
             <div className="pos-cart-head">
               <div>
-                <h3>Current Counter Bill</h3>
-                <span>{totalItemsCount} {totalItemsCount === 1 ? 'item' : 'items'} selected</span>
+                <h3>{ui.currentCounterBill}</h3>
+                <span>{totalItemsCount} {totalItemsCount === 1 ? ui.itemSelectedSingle : ui.itemSelectedPlural}</span>
               </div>
               {totalItemsCount > 0 && (
                 <button
@@ -690,7 +709,7 @@ export default function CafeOrderTaking({
                   title="Clear current counter cart"
                 >
                   <Trash2 size={13} />
-                  <span>Clear</span>
+                  <span>{ui.clear}</span>
                 </button>
               )}
             </div>
@@ -699,25 +718,25 @@ export default function CafeOrderTaking({
               {cartItems.length === 0 ? (
                 <div className="pos-cart-empty">
                   <Printer size={28} color="#C5A880" />
-                  <p>Tap <strong>+ ADD</strong> on any item to build a bill.</p>
+                  <p>{ui.emptyCartLead}<strong>+ {ui.add}</strong>{ui.emptyCartTail}</p>
                 </div>
               ) : (
                 cartItems.map(item => (
                   <div key={item.id} className="pos-cart-item-row">
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="sheet-item-title">{item.name}</div>
+                      <div className="sheet-item-title">{item.displayName || item.name}</div>
                       <span style={{ fontSize: '0.72rem', color: '#78716C' }}>
-                        {restaurant.currency}{item.price} each
+                        {restaurant.currency}{item.price} {ui.each}
                       </span>
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexShrink: 0 }}>
                       <div className="stepper-row pos-cart-stepper">
-                        <button type="button" onClick={() => updateQuantity(item.id, -1)} aria-label={`Decrease ${item.name}`}>
+                        <button type="button" onClick={() => updateQuantity(item.id, -1)} aria-label={`Decrease ${item.displayName || item.name}`}>
                           <Minus size={14} strokeWidth={2.75} />
                         </button>
                         <span className="stepper-val">{item.quantity}</span>
-                        <button type="button" onClick={() => updateQuantity(item.id, 1)} aria-label={`Increase ${item.name}`}>
+                        <button type="button" onClick={() => updateQuantity(item.id, 1)} aria-label={`Increase ${item.displayName || item.name}`}>
                           <Plus size={14} strokeWidth={2.75} />
                         </button>
                       </div>
@@ -735,7 +754,7 @@ export default function CafeOrderTaking({
               <input
                 type="text"
                 className="pos-note-input"
-                placeholder="Optional note (e.g. less sugar, parcel)..."
+                placeholder={ui.optionalNote}
                 value={orderNotes}
                 onChange={(e) => setOrderNotes(e.target.value)}
               />
@@ -743,7 +762,7 @@ export default function CafeOrderTaking({
 
             <div className="pos-cart-foot">
               <div className="bill-total-row" style={{ marginBottom: '0.7rem' }}>
-                <span>Total Amount</span>
+                <span>{ui.totalAmount}</span>
                 <span style={{ color: '#15803D', fontVariantNumeric: 'tabular-nums' }}>
                   {restaurant.currency}{totalPrice}
                 </span>
@@ -756,7 +775,7 @@ export default function CafeOrderTaking({
                 onClick={handleOpenBillPrompt}
                 id="pos-bill-btn"
               >
-                <span>Bill{totalPrice > 0 ? ` • ${restaurant.currency}${totalPrice}` : ''}</span>
+                <span>{ui.bill}{totalPrice > 0 ? ` • ${restaurant.currency}${totalPrice}` : ''}</span>
               </button>
             </div>
           </div>
@@ -767,7 +786,7 @@ export default function CafeOrderTaking({
       {totalItemsCount > 0 && !isBillModalOpen && (
         <div className="floating-cart-panel pos-mobile-float-bar">
           <div className="cart-panel-summary">
-            <span>{totalItemsCount} {totalItemsCount === 1 ? 'item' : 'items'} • {isHdMode ? 'COC HD' : 'Counter'}</span>
+            <span>{totalItemsCount} {totalItemsCount === 1 ? ui.itemSelectedSingle : ui.itemSelectedPlural} • {isHdMode ? 'COC HD' : 'Counter'}</span>
             <strong>{restaurant.currency}{totalPrice}</strong>
           </div>
           <button
@@ -776,7 +795,7 @@ export default function CafeOrderTaking({
             onClick={handleOpenBillPrompt}
             id="pos-mobile-bill-btn"
           >
-            <span>Bill</span>
+            <span>{ui.bill}</span>
           </button>
         </div>
       )}

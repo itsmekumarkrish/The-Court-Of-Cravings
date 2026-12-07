@@ -18,6 +18,16 @@ import {
 } from '../services/menuService';
 import { PRIMARY_OUTLET, getOutletById, getOutlets } from '../services/outletService';
 import CategoryIcon from './CategoryIcon';
+import MenuLanguageToggle from './MenuLanguageToggle';
+import {
+  useMenuLanguage,
+  isKannadaSupportedOutlet,
+  getMenuUi,
+  getLocalizedCategoryLabel,
+  getLocalizedDishName,
+  lookupKannadaDishName,
+  matchesDishSearch
+} from '../utils/menuLanguage';
 
 const CATEGORY_ICON_OPTIONS = [
   'default',
@@ -53,7 +63,12 @@ export default function MenuManager({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingDish, setEditingDish] = useState(null);
   const [formName, setFormName] = useState('');
+  const [formNameKn, setFormNameKn] = useState('');
   const [formPrice, setFormPrice] = useState('');
+  const [preferredMenuLang] = useMenuLanguage();
+  const supportsKannada = isKannadaSupportedOutlet(outlet?.id);
+  const menuLang = supportsKannada ? preferredMenuLang : 'en';
+  const ui = getMenuUi(menuLang);
   const [formDescription, setFormDescription] = useState('');
   const [formImage, setFormImage] = useState('');
   const [formCategoryMode, setFormCategoryMode] = useState('existing'); // 'existing' | 'new'
@@ -94,17 +109,12 @@ export default function MenuManager({
   const filteredDishes = useMemo(() => {
     return effectiveMenu.allItems.filter(dish => {
       if (selectedCategory !== 'ALL' && dish.category !== selectedCategory) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        return (
-          dish.name.toLowerCase().includes(q) ||
-          (dish.description || '').toLowerCase().includes(q) ||
-          dish.category.toLowerCase().includes(q)
-        );
+      if (searchQuery.trim() && !matchesDishSearch(dish, searchQuery, supportsKannada)) {
+        return false;
       }
       return true;
     });
-  }, [effectiveMenu.allItems, selectedCategory, searchQuery]);
+  }, [effectiveMenu.allItems, selectedCategory, searchQuery, supportsKannada]);
 
   const showToast = (msg) => {
     setErrorBanner('');
@@ -130,6 +140,7 @@ export default function MenuManager({
     const firstCat = effectiveMenu.categories[0] || '';
     setEditingDish(null);
     setFormName('');
+    setFormNameKn('');
     setFormPrice('');
     setFormDescription('');
     setFormImage('');
@@ -145,6 +156,7 @@ export default function MenuManager({
   const openEditModal = (dish) => {
     setEditingDish(dish);
     setFormName(dish.name || '');
+    setFormNameKn(dish.nameKn || '');
     setFormPrice(String(dish.price ?? ''));
     setFormDescription(dish.description || '');
     setFormImage(dish.image || '');
@@ -201,6 +213,7 @@ export default function MenuManager({
         id: editingDish?.id || null,
         isCustom: Boolean(editingDish?.isCustom),
         name: formName,
+        nameKn: supportsKannada ? formNameKn : '',
         category: chosenCategory,
         categoryIcon: formCategoryMode === 'new' ? formNewCategoryIcon : (effectiveMenu.categoryIcons[chosenCategory] || 'default'),
         price: Number(formPrice),
@@ -363,20 +376,23 @@ export default function MenuManager({
 
       {/* Search & 3-Row Category Filter Carousel */}
       <div className="pos-menu-controls">
-        <div className="search-box" style={{ maxWidth: '100%', marginBottom: '0.65rem' }}>
-          <Search className="search-icon-left" size={16} />
-          <input
-            type="text"
-            placeholder={`Search ${effectiveMenuType === 'hd' ? 'COC HD ' : ''}items or categories...`}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            id="mm-search-input"
-          />
-          {searchQuery && (
-            <button type="button" className="search-clear-right" onClick={() => setSearchQuery('')}>
-              <X size={12} />
-            </button>
-          )}
+        <div className="menu-search-row" style={{ maxWidth: '100%', marginBottom: '0.65rem' }}>
+          <div className="search-box">
+            <Search className="search-icon-left" size={16} />
+            <input
+              type="text"
+              placeholder={effectiveMenuType === 'hd' ? ui.searchHd : ui.searchDishes}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              id="mm-search-input"
+            />
+            {searchQuery && (
+              <button type="button" className="search-clear-right" onClick={() => setSearchQuery('')}>
+                <X size={12} />
+              </button>
+            )}
+          </div>
+          {supportsKannada && <MenuLanguageToggle idPrefix="mm" />}
         </div>
 
         <div className="category-carousel">
@@ -390,7 +406,11 @@ export default function MenuManager({
                   onClick={() => setSelectedCategory(cat)}
                 >
                   <CategoryIcon category={cat} icon={effectiveMenu.categoryIcons[cat]} size={13} />
-                  <span>{cat === 'ALL' ? `ALL (${effectiveMenu.allItems.length})` : cat}</span>
+                  <span>
+                    {cat === 'ALL'
+                      ? `${getLocalizedCategoryLabel('ALL', menuLang)} (${effectiveMenu.allItems.length})`
+                      : getLocalizedCategoryLabel(cat, menuLang)}
+                  </span>
                 </button>
               ))}
             </div>
@@ -451,13 +471,13 @@ export default function MenuManager({
 
                 <div className="mm-dish-info">
                   <div className="mm-dish-title-price">
-                    <h4 className="mm-dish-name">{dish.name}</h4>
+                    <h4 className="mm-dish-name">{getLocalizedDishName(dish, menuLang)}</h4>
                     <strong className="mm-dish-price">₹{dish.price}</strong>
                   </div>
                   <div className="mm-dish-badges">
                     <span className="mm-cat-chip">
                       <CategoryIcon category={dish.category} icon={effectiveMenu.categoryIcons[dish.category]} size={11} />
-                      <span>{dish.category}</span>
+                      <span>{getLocalizedCategoryLabel(dish.category, menuLang)}</span>
                     </span>
                     {dish.isCustom && <span className="mm-tag custom">CUSTOM</span>}
                     {dish.isEdited && !dish.isCustom && <span className="mm-tag edited">EDITED</span>}
@@ -627,6 +647,23 @@ export default function MenuManager({
                   />
                 </div>
               </div>
+
+              {/* Optional Kannada Display Name (Mysuru Express) */}
+              {supportsKannada && (
+                <div className="mm-field">
+                  <label className="mm-field-label" htmlFor="mm-input-name-kn">
+                    Kannada Name (ಕನ್ನಡ ಹೆಸರು • Optional)
+                  </label>
+                  <input
+                    id="mm-input-name-kn"
+                    type="text"
+                    className="mm-input"
+                    placeholder={lookupKannadaDishName(formName) || 'e.g. ಮಸಾಲಾ ದೋಸೆ'}
+                    value={formNameKn}
+                    onChange={(e) => setFormNameKn(e.target.value)}
+                  />
+                </div>
+              )}
 
               {/* Category Toggle: Existing vs New Category */}
               <div className="mm-field">

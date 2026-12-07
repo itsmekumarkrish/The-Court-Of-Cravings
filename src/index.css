@@ -3,8 +3,8 @@
    ========================================================================== */
 
 :root {
-  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'Noto Sans Kannada', system-ui, -apple-system, sans-serif;
+  --font-body: 'Plus Jakarta Sans', 'Noto Sans Kannada', system-ui, -apple-system, sans-serif;
 
   /* Brand Colors */
   --color-espresso: #231E1B;
@@ -331,6 +331,29 @@ select {
   box-shadow: 0 1px 4px rgba(35, 30, 27, 0.22);
 }
 
+.menu-row-switches {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.lang-mode-btn {
+  padding: 0 0.58rem;
+  white-space: nowrap;
+}
+
+.pos-toolbar-card .lang-mode-toggle {
+  height: 34px;
+  padding: 2px;
+}
+
+.pos-toolbar-card .lang-mode-btn {
+  height: 28px;
+  padding: 0 0.68rem;
+  font-size: 0.74rem;
+}
+
 @media (max-width: 390px) {
   .view-mode-label {
     display: none;
@@ -338,6 +361,11 @@ select {
 
   .view-mode-btn {
     padding: 0 0.52rem;
+  }
+
+  .lang-mode-btn {
+    padding: 0 0.45rem;
+    font-size: 0.7rem;
   }
 }
 
@@ -5630,6 +5658,18 @@ select {
   .pos-toolbar-card .reports-toolbar-actions {
     width: 100%;
     gap: 0.38rem;
+    flex-wrap: wrap;
+  }
+
+  .pos-toolbar-card .lang-mode-toggle {
+    flex: 0 0 auto;
+    height: 33px;
+  }
+
+  .pos-toolbar-card .lang-mode-btn {
+    height: 27px;
+    padding: 0 0.58rem;
+    font-size: 0.72rem;
   }
 
   .pos-toolbar-card .reports-action-btn {

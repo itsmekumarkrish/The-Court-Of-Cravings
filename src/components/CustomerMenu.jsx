@@ -12,6 +12,15 @@ import StaffAuthModal from './StaffAuthModal';
 import CategoryIcon from './CategoryIcon';
 import MenuDishCard from './MenuDishCard';
 import MenuViewToggle from './MenuViewToggle';
+import MenuLanguageToggle from './MenuLanguageToggle';
+import {
+  useMenuLanguage,
+  isKannadaSupportedOutlet,
+  getMenuUi,
+  getLocalizedCategoryLabel,
+  getLocalizedDishName,
+  matchesDishSearch
+} from '../utils/menuLanguage';
 import { Search, X, ArrowRight, CheckCircle2, ChefHat, Lock, Building2, Clock, ShoppingBag, Minus, Plus } from 'lucide-react';
 
 const HD_AUTH_STORAGE_KEY = 'coc_hd_authenticated_v1';
@@ -39,6 +48,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
       localStorage.setItem(CUSTOMER_VIEW_MODE_KEY, mode);
     }
   };
+  const [preferredMenuLang] = useMenuLanguage();
   const [cart, setCart] = useState({});
   const [isReviewOpen, setIsReviewOpen] = useState(false);
   const [placedOrder, setPlacedOrder] = useState(null);
@@ -60,6 +70,10 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
     return outlets.find(o => o.id === restaurantId) || getOutletById(restaurantId);
   }, [outlets, restaurantId]);
 
+  const supportsKannada = isKannadaSupportedOutlet(restaurant?.id);
+  const menuLang = supportsKannada ? preferredMenuLang : 'en';
+  const ui = getMenuUi(menuLang);
+
   const effectiveMenu = useMemo(() => {
     const allowHd = Boolean(restaurant.hasCocHd) && isHdMode;
     return getEffectiveMenu(allowHd ? 'hd' : 'regular', {
@@ -75,22 +89,18 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
 
   const rawDishes = effectiveMenu.items;
 
-  // Filter dishes by search and category
+  // Filter dishes by search and category (supports EN + ಕನ್ನಡ search)
   const filteredDishes = useMemo(() => {
     return rawDishes.filter(dish => {
       if (activeCategory !== 'ALL' && dish.category !== activeCategory) {
         return false;
       }
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase().trim();
-        const matchesName = dish.name.toLowerCase().includes(query);
-        const matchesDesc = dish.description.toLowerCase().includes(query);
-        const matchesCategory = dish.category.toLowerCase().includes(query);
-        if (!matchesName && !matchesDesc && !matchesCategory) return false;
+      if (searchQuery.trim() && !matchesDishSearch(dish, searchQuery, supportsKannada)) {
+        return false;
       }
       return true;
     });
-  }, [rawDishes, activeCategory, searchQuery]);
+  }, [rawDishes, activeCategory, searchQuery, supportsKannada]);
 
   // Group dishes by category if "ALL" is selected
   const dishesByCategory = useMemo(() => {
@@ -210,7 +220,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
             id="header-take-order-btn"
           >
             <ShoppingBag size={13} />
-            <span>Take Order</span>
+            <span>{ui.takeOrder}</span>
             <Lock size={11} />
           </button>
 
@@ -221,7 +231,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
             id="header-staff-access-btn"
           >
             <ChefHat size={13} />
-            <span>Cafe View</span>
+            <span>{ui.cafeView}</span>
             <Lock size={11} />
           </button>
         </div>
@@ -343,7 +353,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
               </div>
             )}
 
-            {/* Search Bar & View Switch */}
+            {/* Search Bar, Language & View Switch */}
             <div className="menu-search-row">
               <div className="search-box">
                 <Search className="search-icon-left" size={16} />
@@ -352,10 +362,10 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
                   type="text"
                   placeholder={
                     isHdMode
-                      ? 'Search COC HD items...'
+                      ? ui.searchHd
                       : restaurant.hasCocHd
-                        ? 'Search tea, burgers, chaats, maggi...'
-                        : 'Search dishes or categories...'
+                        ? ui.searchCocDishes
+                        : ui.searchDishes
                   }
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -369,7 +379,10 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
                   </button>
                 )}
               </div>
-              <MenuViewToggle viewMode={viewMode} onChange={handleSetViewMode} idPrefix="customer" />
+              <div className="menu-row-switches">
+                {supportsKannada && <MenuLanguageToggle idPrefix="customer" />}
+                <MenuViewToggle viewMode={viewMode} onChange={handleSetViewMode} idPrefix="customer" />
+              </div>
             </div>
 
             {/* Dynamic Category Filters */}
@@ -399,7 +412,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
                           onClick={() => setSelectedCategory(category)}
                         >
                           <CategoryIcon category={category} icon={activeIcons[category]} size={13} />
-                          <span>{category}</span>
+                          <span>{getLocalizedCategoryLabel(category, menuLang)}</span>
                         </button>
                       );
                     })}
@@ -417,7 +430,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
                         onClick={() => setSelectedHdCategory(category)}
                       >
                         <CategoryIcon category={category} icon={category === 'ALL' ? 'hotel' : activeIcons[category]} size={13} />
-                        <span>{category}</span>
+                        <span>{getLocalizedCategoryLabel(category, menuLang)}</span>
                       </button>
                     ))}
                   </div>
@@ -431,7 +444,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
             {rawDishes.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '3rem 1.25rem', color: '#78716C' }}>
                 <p style={{ fontWeight: '700', color: 'var(--color-espresso)', marginBottom: '0.35rem' }}>
-                  Menu Coming Soon
+                  {ui.menuComingSoon}
                 </p>
                 <p style={{ fontSize: '0.84rem', margin: 0 }}>
                   Fresh dishes for {restaurant.name} are being added. Please check back shortly.
@@ -439,7 +452,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
               </div>
             ) : Object.keys(dishesByCategory).length === 0 ? (
               <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#78716C' }}>
-                <p>No dishes found{searchQuery ? ` for "${searchQuery}"` : ''}.</p>
+                <p>{ui.noDishesFound}{searchQuery ? ` "${searchQuery}"` : ''}.</p>
                 <button 
                   style={{ marginTop: '0.5rem', color: '#C5A880', fontWeight: '700' }}
                   onClick={() => {
@@ -448,7 +461,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
                     else setSelectedCategory('ALL');
                   }}
                 >
-                  Reset search
+                  {ui.resetSearch}
                 </button>
               </div>
             ) : (
@@ -456,7 +469,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
                 <div key={category}>
                   <h4 className="category-group-title">
                     <CategoryIcon category={category} icon={activeIcons[category]} size={16} />
-                    <span>{category}</span>
+                    <span>{getLocalizedCategoryLabel(category, menuLang)}</span>
                   </h4>
 
                   <div className={`category-dishes-grid ${viewMode === 'grid' ? 'grid-mode' : ''}`}>
@@ -470,6 +483,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
                         viewMode={viewMode}
                         cardId={`dish-${dish.id}`}
                         addButtonId={`add-btn-${dish.id}`}
+                        language={menuLang}
                       />
                     ))}
                   </div>
@@ -484,7 +498,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
       {restaurant.isActive !== false && totalItemsCount > 0 && !isReviewOpen && !placedOrder && (
         <div className="floating-cart-panel">
           <div className="cart-panel-summary">
-            <span>{totalItemsCount} {totalItemsCount === 1 ? 'item' : 'items'} in order</span>
+            <span>{totalItemsCount} {totalItemsCount === 1 ? ui.inOrderSingle : ui.inOrderPlural}</span>
             <strong>{restaurant.currency}{totalPrice}</strong>
           </div>
           <button 
@@ -492,7 +506,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
             onClick={() => setIsReviewOpen(true)}
             id="view-cart-btn"
           >
-            <span>Confirm Order</span>
+            <span>{ui.confirmOrder}</span>
             <ArrowRight size={16} />
           </button>
         </div>
@@ -503,7 +517,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
         <div className="modal-overlay" onClick={() => setIsReviewOpen(false)}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="sheet-head">
-              <h3>Confirm Your Order</h3>
+              <h3>{ui.confirmYourOrder}</h3>
               <button onClick={() => setIsReviewOpen(false)} style={{ color: '#FFFFFF' }}>
                 <X size={18} />
               </button>
@@ -513,22 +527,23 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
               {Object.entries(cart).map(([dishId, quantity]) => {
                 const dish = rawDishes.find(d => d.id === dishId);
                 if (!dish) return null;
+                const displayName = getLocalizedDishName(dish, menuLang);
                 return (
                   <div key={dishId} className="sheet-item-row">
                     <div>
-                      <div className="sheet-item-title">{dish.name}</div>
+                      <div className="sheet-item-title">{displayName}</div>
                       <span style={{ fontSize: '0.75rem', color: '#78716C' }}>
-                        {restaurant.currency}{dish.price} each
+                        {restaurant.currency}{dish.price} {ui.each}
                       </span>
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
                       <div className="stepper-row pos-cart-stepper">
-                        <button type="button" onClick={() => updateQuantity(dishId, -1)} aria-label={`Decrease ${dish.name}`}>
+                        <button type="button" onClick={() => updateQuantity(dishId, -1)} aria-label={`Decrease ${displayName}`}>
                           <Minus size={14} strokeWidth={2.75} />
                         </button>
                         <span className="stepper-val">{quantity}</span>
-                        <button type="button" onClick={() => updateQuantity(dishId, 1)} aria-label={`Increase ${dish.name}`}>
+                        <button type="button" onClick={() => updateQuantity(dishId, 1)} aria-label={`Increase ${displayName}`}>
                           <Plus size={14} strokeWidth={2.75} />
                         </button>
                       </div>
@@ -543,7 +558,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
 
             <div className="sheet-foot">
               <div className="bill-total-row">
-                <span>Total to Pay:</span>
+                <span>{ui.totalToPay}</span>
                 <span style={{ color: '#15803D' }}>{restaurant.currency}{totalPrice}</span>
               </div>
 
@@ -553,7 +568,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
                 id="confirm-order-btn"
               >
                 <CheckCircle2 size={18} />
-                <span>{isHdMode ? 'Confirm & Record COC HD Order' : 'Confirm & Place Order'}</span>
+                <span>{isHdMode ? ui.confirmHdOrder : ui.confirmPlaceOrder}</span>
               </button>
             </div>
           </div>
