@@ -40,6 +40,8 @@ export const DISH_KANNADA_MAP = {
   // Mysuru Express — Breakfast
   'idli (2 pcs)': 'ಇಡ್ಲಿ (2 ಪೀಸ್)',
   'idli (1 pc)': 'ಇಡ್ಲಿ (1 ಪೀಸ್)',
+  '2 idli + vada': '2 ಇಡ್ಲಿ + ವಡೆ',
+  '1 idli + vada': '1 ಇಡ್ಲಿ + ವಡೆ',
   'thatte idli (1 pc)': 'ತಟ್ಟೆ ಇಡ್ಲಿ (1 ಪೀಸ್)',
   'sabakki idli': 'ಸಬ್ಬಕ್ಕಿ ಇಡ್ಲಿ',
   'shavige idli': 'ಶಾವಿಗೆ ಇಡ್ಲಿ',
