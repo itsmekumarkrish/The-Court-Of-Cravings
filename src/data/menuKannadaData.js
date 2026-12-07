@@ -46,6 +46,7 @@ export const DISH_KANNADA_MAP = {
   'sabakki idli': 'ಸಬ್ಬಕ್ಕಿ ಇಡ್ಲಿ',
   'shavige idli': 'ಶಾವಿಗೆ ಇಡ್ಲಿ',
   vada: 'ವಡೆ',
+  'single vada': 'ಸಿಂಗಲ್ ವಡೆ',
   'rava idli': 'ರವೆ ಇಡ್ಲಿ',
   'khara bath': 'ಖಾರಾ ಬಾತ್',
   'kesari bath': 'ಕೇಸರಿ ಬಾತ್',
