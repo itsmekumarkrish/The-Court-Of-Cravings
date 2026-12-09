@@ -15,6 +15,28 @@ for (const key of targets) {
   }
 }
 
+const rootDir = path.resolve(__dirname, '..');
+const rootDistDir = path.join(rootDir, 'dist');
+const bundledWebDir = path.join(__dirname, 'web-dist');
+
+if (process.env.SKIP_WEB_BUILD !== '1') {
+  console.log('==> Building offline-ready React bundle (vite build)...');
+  execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build'], {
+    cwd: rootDir,
+    stdio: 'inherit',
+    shell: process.platform === 'win32'
+  });
+}
+
+if (!fs.existsSync(path.join(rootDistDir, 'index.html'))) {
+  console.error(`Missing built web bundle at ${rootDistDir}. Run "npm run build" in repo root first.`);
+  process.exit(1);
+}
+
+fs.rmSync(bundledWebDir, { recursive: true, force: true });
+fs.cpSync(rootDistDir, bundledWebDir, { recursive: true });
+console.log(`==> Bundled offline web UI into ${bundledWebDir}`);
+
 const flavorFilePath = path.join(__dirname, 'flavor.json');
 const electronBuilderBin = path.join(
   __dirname,

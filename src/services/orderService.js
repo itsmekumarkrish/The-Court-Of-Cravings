@@ -3,6 +3,7 @@
 const PRIMARY_OUTLET_ID = 'court-diyanvi';
 const STORAGE_KEY = 'court_of_cravings_orders_v4';
 const OUTLET_STORAGE_PREFIX = 'mfc_outlet_orders_v1_';
+const OFFLINE_QUEUE_STORAGE_KEY = 'mfc_offline_order_queue_v1';
 const LEGACY_STORAGE_KEYS = ['court_of_cravings_orders_v3'];
 const CHANNEL_NAME = 'court_of_cravings_channel_v4';
 
@@ -55,6 +56,215 @@ export function subscribeToSyncStatus(listener) {
   syncStatusListeners.add(listener);
   listener(lastSyncStatus);
   return () => syncStatusListeners.delete(listener);
+}
+
+const offlineCountListeners = new Set();
+let isFirebaseConnected = false;
+let isFlushingOfflineQueue = false;
+
+function readOfflineQueue() {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function notifyOfflineCountListeners(queue) {
+  offlineCountListeners.forEach((fn) => {
+    try {
+      fn(queue.length);
+    } catch {
+      // Ignore listener errors
+    }
+  });
+}
+
+function writeOfflineQueue(queue) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify(queue));
+    notifyOfflineCountListeners(queue);
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function getPendingOfflineSyncCount(outletId = null) {
+  const queue = readOfflineQueue();
+  if (!outletId) return queue.length;
+  return queue.filter((item) => !item.outletId || item.outletId === outletId).length;
+}
+
+export function subscribeToPendingOfflineSync(listener, outletId = null) {
+  const wrapped = () => listener(getPendingOfflineSyncCount(outletId));
+  offlineCountListeners.add(wrapped);
+  wrapped();
+  return () => offlineCountListeners.delete(wrapped);
+}
+
+function enqueueOfflineMutation({ op, outletId = null, orderId = null, fbPath, payload = null }) {
+  if (typeof window === 'undefined' || !fbPath) return null;
+  const queuedAt = Date.now();
+  const queue = readOfflineQueue();
+  let nextQueue = [...queue];
+  const entryId = op === 'multiPatch' ? `multi:${queuedAt}:${Math.random().toString(36).slice(2, 6)}` : `${op}:${fbPath}`;
+
+  if (op === 'set') {
+    nextQueue = nextQueue.filter((item) => item.fbPath !== fbPath);
+    nextQueue.push({ id: entryId, op: 'set', outletId, orderId, fbPath, payload, queuedAt });
+  } else if (op === 'patch') {
+    const setIdx = nextQueue.findIndex((item) => item.op === 'set' && item.fbPath === fbPath);
+    if (setIdx >= 0) {
+      nextQueue[setIdx] = {
+        ...nextQueue[setIdx],
+        payload: { ...nextQueue[setIdx].payload, ...payload },
+        queuedAt
+      };
+      writeOfflineQueue(nextQueue);
+      return nextQueue[setIdx];
+    }
+    const patchIdx = nextQueue.findIndex((item) => item.op === 'patch' && item.fbPath === fbPath);
+    if (patchIdx >= 0) {
+      nextQueue[patchIdx] = {
+        ...nextQueue[patchIdx],
+        payload: { ...nextQueue[patchIdx].payload, ...payload },
+        queuedAt
+      };
+      writeOfflineQueue(nextQueue);
+      return nextQueue[patchIdx];
+    }
+    nextQueue.push({ id: entryId, op: 'patch', outletId, orderId, fbPath, payload, queuedAt });
+  } else if (op === 'delete') {
+    const hadUnsyncedSet = nextQueue.some((item) => item.op === 'set' && item.fbPath === fbPath);
+    nextQueue = nextQueue.filter((item) => item.fbPath !== fbPath);
+    if (hadUnsyncedSet) {
+      writeOfflineQueue(nextQueue);
+      return null;
+    }
+    nextQueue.push({ id: entryId, op: 'delete', outletId, orderId, fbPath, payload: null, queuedAt });
+  } else if (op === 'multiPatch') {
+    nextQueue.push({ id: entryId, op: 'multiPatch', outletId, orderId: null, fbPath, payload, queuedAt });
+  }
+
+  writeOfflineQueue(nextQueue);
+  return { id: entryId, queuedAt };
+}
+
+function removeOfflineMutation(entryId, startedAt = Date.now()) {
+  if (typeof window === 'undefined' || !entryId) return;
+  const queue = readOfflineQueue();
+  const nextQueue = queue.filter((item) => !(item.id === entryId && item.queuedAt <= startedAt));
+  if (nextQueue.length !== queue.length) {
+    writeOfflineQueue(nextQueue);
+  }
+}
+
+function applyOfflineQueueToOrders(cloudOrders, outletId = null) {
+  const queue = readOfflineQueue();
+  if (queue.length === 0) return cloudOrders;
+  const relevant = outletId
+    ? queue.filter((item) => !item.outletId || item.outletId === outletId)
+    : queue;
+  if (relevant.length === 0) return cloudOrders;
+
+  let merged = [...cloudOrders];
+  relevant.forEach((item) => {
+    if (item.op === 'set' && item.payload) {
+      const exists = merged.some(
+        (o) =>
+          (item.payload._fbKey && o._fbKey === item.payload._fbKey) ||
+          (o.id === item.orderId && (!item.outletId || o.restaurantId === item.outletId))
+      );
+      if (!exists) {
+        merged.unshift(item.payload);
+      }
+    } else if (item.op === 'patch' && item.payload) {
+      merged = merged.map((o) =>
+        o._fbPath === item.fbPath || (o.id === item.orderId && (!item.outletId || o.restaurantId === item.outletId))
+          ? { ...o, ...item.payload }
+          : o
+      );
+    } else if (item.op === 'delete') {
+      merged = merged.filter(
+        (o) => !(o._fbPath === item.fbPath || (o.id === item.orderId && (!item.outletId || o.restaurantId === item.outletId)))
+      );
+    } else if (item.op === 'multiPatch' && item.payload) {
+      const patchedPaths = new Set(Object.keys(item.payload).map((k) => `orders/${k.replace(/\/dismissedFromKitchen$/, '')}`));
+      merged = merged.map((o) =>
+        patchedPaths.has(getOrderFirebasePath(o)) ? { ...o, dismissedFromKitchen: true } : o
+      );
+    }
+  });
+
+  merged.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  return merged;
+}
+
+export async function flushOfflineOrderQueue() {
+  if (typeof window === 'undefined' || isFlushingOfflineQueue) return 0;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
+  const initialQueue = readOfflineQueue();
+  if (initialQueue.length === 0) return 0;
+
+  isFlushingOfflineQueue = true;
+  let flushedCount = 0;
+  try {
+    for (const item of initialQueue) {
+      try {
+        if (item.op === 'set' && item.payload) {
+          await set(ref(rtdb, item.fbPath), item.payload);
+        } else if (item.op === 'patch' && item.payload) {
+          await update(ref(rtdb, item.fbPath), item.payload);
+        } else if (item.op === 'delete') {
+          await remove(ref(rtdb, item.fbPath));
+        } else if (item.op === 'multiPatch' && item.payload) {
+          await update(ref(rtdb, 'orders'), item.payload);
+        }
+        removeOfflineMutation(item.id, item.queuedAt);
+        flushedCount++;
+        notifySyncStatus('connected');
+      } catch (err) {
+        console.warn('Offline queue sync paused:', err?.message);
+        if (err?.message?.toLowerCase().includes('permission_denied')) {
+          notifySyncStatus('permission_denied');
+        }
+        break;
+      }
+    }
+    if (flushedCount > 0) {
+      window.dispatchEvent(new CustomEvent('coc-orders-updated'));
+    }
+  } finally {
+    isFlushingOfflineQueue = false;
+  }
+  return flushedCount;
+}
+
+if (typeof window !== 'undefined') {
+  try {
+    onValue(ref(rtdb, '.info/connected'), (snap) => {
+      isFirebaseConnected = Boolean(snap.val());
+      if (isFirebaseConnected) {
+        notifySyncStatus('connected');
+        flushOfflineOrderQueue();
+      }
+    });
+  } catch {
+    // ignore connection listener error
+  }
+  window.addEventListener('online', () => {
+    flushOfflineOrderQueue();
+  });
+  setInterval(() => {
+    if (isFirebaseConnected && readOfflineQueue().length > 0) {
+      flushOfflineOrderQueue();
+    }
+  }, 20000);
 }
 
 function normalizeFirebaseOrders(val, scopeOutletId = null) {
@@ -264,9 +474,20 @@ export function placeOrder({
   persistLocalOrders(updated, restaurantId);
   mirrorUpdateToAllOrdersStore(newOrder);
 
+  const queued = enqueueOfflineMutation({
+    op: 'set',
+    outletId: restaurantId,
+    orderId: newOrder.id,
+    fbPath,
+    payload: newOrder
+  });
+
   // Write ONLY inside this outlet's dedicated Firebase branch
   set(ref(rtdb, fbPath), newOrder)
-    .then(() => notifySyncStatus('connected'))
+    .then(() => {
+      if (queued) removeOfflineMutation(queued.id, queued.queuedAt);
+      notifySyncStatus('connected');
+    })
     .catch(err => {
       console.warn('Cloud DB order write note:', err.message);
       if (err.message?.toLowerCase().includes('permission_denied')) {
@@ -299,8 +520,18 @@ function patchOrderFields(orderId, patch, warnLabel = 'Cloud order update note:'
       persistLocalOrders(scopedOrders, targetOrder.restaurantId);
     }
     const fbPath = getOrderFirebasePath(targetOrder);
+    const queued = enqueueOfflineMutation({
+      op: 'patch',
+      outletId: targetOrder.restaurantId || outletId,
+      orderId,
+      fbPath,
+      payload: patch
+    });
     update(ref(rtdb, fbPath), patch)
-      .then(() => notifySyncStatus('connected'))
+      .then(() => {
+        if (queued) removeOfflineMutation(queued.id, queued.queuedAt);
+        notifySyncStatus('connected');
+      })
       .catch(err => {
         console.warn(warnLabel, err.message);
         if (err.message?.toLowerCase().includes('permission_denied')) {
@@ -337,8 +568,17 @@ export function clearCompletedKitchenOrders(restaurantId = PRIMARY_OUTLET_ID) {
   persistLocalOrders(updated, restaurantId);
 
   if (Object.keys(patchUpdates).length > 0) {
+    const queued = enqueueOfflineMutation({
+      op: 'multiPatch',
+      outletId: restaurantId,
+      fbPath: 'orders',
+      payload: patchUpdates
+    });
     update(ref(rtdb, 'orders'), patchUpdates)
-      .then(() => notifySyncStatus('connected'))
+      .then(() => {
+        if (queued) removeOfflineMutation(queued.id, queued.queuedAt);
+        notifySyncStatus('connected');
+      })
       .catch(err => console.warn('Cloud clear completed note:', err.message));
   }
 }
@@ -356,8 +596,17 @@ export function deleteOrder(orderId, outletId = null) {
       persistLocalOrders(scopedFiltered, target.restaurantId);
     }
     const fbPath = getOrderFirebasePath(target);
+    const queued = enqueueOfflineMutation({
+      op: 'delete',
+      outletId: target.restaurantId || outletId,
+      orderId,
+      fbPath
+    });
     remove(ref(rtdb, fbPath))
-      .then(() => notifySyncStatus('connected'))
+      .then(() => {
+        if (queued) removeOfflineMutation(queued.id, queued.queuedAt);
+        notifySyncStatus('connected');
+      })
       .catch(err => console.warn('Cloud delete note:', err.message));
   }
 }
@@ -377,8 +626,12 @@ export async function syncOrdersFromCloud(outletId = null) {
     const snapshot = await get(dbRef);
     notifySyncStatus('connected');
     const val = snapshot.val();
-    const orderList = val ? normalizeFirebaseOrders(val, outletId) : [];
+    const cloudList = val ? normalizeFirebaseOrders(val, outletId) : [];
+    const orderList = applyOfflineQueueToOrders(cloudList, outletId);
     persistLocalOrders(orderList, outletId);
+    if (getPendingOfflineSyncCount(outletId) > 0) {
+      flushOfflineOrderQueue();
+    }
     return orderList;
   } catch (err) {
     console.warn('Manual cloud sync note:', err.message);
@@ -418,7 +671,8 @@ export function subscribeToOrders(callback, outletId = null) {
     unsubscribeFirebase = onValue(ordersRef, (snapshot) => {
       notifySyncStatus('connected');
       const val = snapshot.val();
-      const orderList = val ? normalizeFirebaseOrders(val, outletId) : [];
+      const cloudList = val ? normalizeFirebaseOrders(val, outletId) : [];
+      const orderList = applyOfflineQueueToOrders(cloudList, outletId);
       localStorage.setItem(storageKey, JSON.stringify(orderList));
       callback(orderList);
     }, (err) => {

@@ -16,13 +16,19 @@ export default function QRGenerator({
     window.location.pathname.startsWith('/master')
   );
 
+  const qrOrigin = typeof window !== 'undefined'
+    ? ((window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost')
+        ? 'https://myfoodcart-hub.vercel.app'
+        : window.location.origin)
+    : 'https://myfoodcart-hub.vercel.app';
+
   const qrTargetUrl = typeof window !== 'undefined'
     ? (isHubHost
-        ? `${window.location.origin}/u/${encodeURIComponent(restaurant.id)}/`
+        ? `${qrOrigin}/u/${encodeURIComponent(restaurant.id)}/`
         : restaurant.isPrimary
-          ? `${window.location.origin}/`
-          : `${window.location.origin}/?outlet=${encodeURIComponent(restaurant.id)}`)
-    : `https://hoas-hub.vercel.app/u/${encodeURIComponent(restaurant.id)}/`;
+          ? `${qrOrigin}/`
+          : `${qrOrigin}/?outlet=${encodeURIComponent(restaurant.id)}`)
+    : `https://myfoodcart-hub.vercel.app/u/${encodeURIComponent(restaurant.id)}/`;
 
   useEffect(() => {
     if (canvasRef.current) {

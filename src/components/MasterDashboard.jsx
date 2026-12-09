@@ -582,10 +582,13 @@ export default function MasterDashboard({
   const handleCopyOutletLink = async (outletId) => {
     if (typeof window === 'undefined') return;
     const host = window.location.hostname.toLowerCase();
+    const publicOrigin = (host === '127.0.0.1' || host === 'localhost')
+      ? 'https://myfoodcart-hub.vercel.app'
+      : window.location.origin;
     const isHubHost = host.startsWith('myfoodcart-') || host.startsWith('hoas-') || window.location.pathname.startsWith('/master') || window.location.pathname.startsWith('/u/');
     const shareUrl = isHubHost
-      ? `${window.location.origin}/u/${encodeURIComponent(outletId)}/`
-      : `${window.location.origin}/?outlet=${encodeURIComponent(outletId)}`;
+      ? `${publicOrigin}/u/${encodeURIComponent(outletId)}/`
+      : `${publicOrigin}/?outlet=${encodeURIComponent(outletId)}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopiedOutletId(outletId);

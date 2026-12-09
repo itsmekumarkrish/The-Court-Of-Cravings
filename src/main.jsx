@@ -6,7 +6,7 @@ import { cleanSyncQueryParam } from './utils/appSync'
 
 cleanSyncQueryParam()
 
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator && !window.MyfoodcartWindowsPrinter) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {
       // Ignore SW registration failures in unsupported environments

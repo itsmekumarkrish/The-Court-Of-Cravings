@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { placeOrder } from '../services/orderService';
+import { placeOrder, subscribeToPendingOfflineSync } from '../services/orderService';
 import { getOutlets, getOutletById, canRoleAccessView, subscribeToCompanyAndOutlets } from '../services/outletService';
 import {
   getMenuOverrides,
@@ -9,7 +9,6 @@ import {
 } from '../services/menuService';
 import {
   printOrderAutomatically,
-  printViaSystemDialog,
   checkWindowsBridgeHealth,
   printViaWindowsBridge,
   scanWindowsBridgeLanPrinters,
@@ -140,6 +139,7 @@ export default function CafeOrderTaking({
   const [winPrinters, setWinPrinters] = useState([]);
   const [loadingWinPrinters, setLoadingWinPrinters] = useState(false);
   const [winPrinterError, setWinPrinterError] = useState('');
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const isWinApp = isWindowsDesktopApp();
 
   useEffect(() => {
@@ -149,11 +149,15 @@ export default function CafeOrderTaking({
     const unsubOutlets = subscribeToCompanyAndOutlets((nextOutlets) => {
       setOutlets(nextOutlets);
     });
+    const unsubPending = subscribeToPendingOfflineSync((cnt) => {
+      setPendingSyncCount(cnt);
+    }, currentRestaurantId);
     return () => {
       unsubMenu();
       unsubOutlets();
+      unsubPending();
     };
-  }, []);
+  }, [currentRestaurantId]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return undefined;
@@ -589,27 +593,6 @@ export default function CafeOrderTaking({
     }
   };
 
-  const handleSystemPrintCounterBill = async () => {
-    if (!billedOrder) return;
-    setPrintError('');
-    setPrintSuccess(false);
-    setIsPrinting(true);
-    try {
-      const bridge = await checkWindowsBridgeHealth(350);
-      const msg = bridge?.ok
-        ? await printViaWindowsBridge(billedOrder, restaurant, setPrintStatus, bridge.printer)
-        : await printViaSystemDialog(billedOrder, restaurant, setPrintStatus);
-      setDidPrintReceipt(true);
-      setPrintSuccess(true);
-      setPrintStatus(typeof msg === 'string' ? msg : 'Sent to EPSON Printer!');
-    } catch (err) {
-      setPrintStatus('');
-      setPrintError(err?.message || 'Could not print to EPSON.');
-    } finally {
-      setIsPrinting(false);
-    }
-  };
-
   const handleOpenBillPrompt = () => {
     if (totalItemsCount === 0) return;
     setBilledOrder(null);
@@ -746,6 +729,9 @@ export default function CafeOrderTaking({
             {autoPrintEnabled
               ? 'Tap items → Bill → Choose Online or Cash → Auto-Print Receipt'
               : 'Tap items → Bill → Choose Online or Cash → Record Order Instantly (Auto-Print OFF)'}
+            {pendingSyncCount > 0
+              ? ` • ${pendingSyncCount} offline bill${pendingSyncCount > 1 ? 's' : ''} queued (will sync when online)`
+              : ''}
           </p>
         </div>
 
@@ -773,13 +759,15 @@ export default function CafeOrderTaking({
             <button
               type="button"
               onClick={handleOpenWinPrinterModal}
-              className={`reports-action-btn ${savedWinPrinter || savedLanIp ? 'rawbt' : 'bluetooth'}`}
+              className={`reports-action-btn ${savedWinPrinter || savedLanIp || bleReady ? 'rawbt' : 'bluetooth'}`}
               title={
                 savedLanIp
-                  ? `Direct LAN Printer: ${savedLanIp}:9100 (click to change)`
+                  ? `Direct LAN Printer: ${savedLanIp}:9100 (${paperWidth})`
                   : savedWinPrinter
-                  ? `Windows Printer (USB / Spooler): ${savedWinPrinter} (click to change)`
-                  : 'Connect LAN Printer (Port 9100) or select installed Windows USB printer'
+                  ? `Windows Printer: ${savedWinPrinter} (${paperWidth})`
+                  : bleReady
+                  ? 'Bluetooth BLE Printer Ready'
+                  : 'Connect LAN / USB / Bluetooth printer'
               }
               id="pos-usb-printer-btn"
             >
@@ -789,7 +777,9 @@ export default function CafeOrderTaking({
                   ? `LAN: ${savedLanIp}`
                   : savedWinPrinter
                   ? `Printer: ${savedWinPrinter.slice(0, 14)}`
-                  : 'EPSON / LAN'}
+                  : bleReady
+                  ? 'BLE Printer Ready'
+                  : 'Printer Setup'}
               </span>
             </button>
           )}
@@ -801,11 +791,17 @@ export default function CafeOrderTaking({
                 setBridgeCheckMsg('');
                 setShowEpsonSetupModal(true);
               }}
-              className={`reports-action-btn ${(bridgePrinterName || savedLanIp) ? 'rawbt' : 'secondary'}`}
+              className={`reports-action-btn ${(bridgePrinterName || savedLanIp || usbReady || bleReady) ? 'rawbt' : 'secondary'}`}
               title={
-                bridgePrinterName || savedLanIp
-                  ? `Silent EPSON Ready: ${savedLanIp ? `LAN ${savedLanIp}` : bridgePrinterName}`
-                  : 'Connect Windows LAN EPSON printer for 1-click silent billing inside Chrome'
+                savedLanIp
+                  ? `Silent EPSON Ready: LAN ${savedLanIp}`
+                  : bridgePrinterName
+                  ? `Silent EPSON Ready: ${bridgePrinterName}`
+                  : usbReady
+                  ? `USB Connected: ${usbLabel}`
+                  : bleReady
+                  ? 'Bluetooth Printer Connected'
+                  : 'Configure Counter Printer (LAN / USB / Bluetooth)'
               }
               id="pos-chrome-epson-btn"
             >
@@ -815,44 +811,27 @@ export default function CafeOrderTaking({
                   ? `EPSON: ${savedLanIp}`
                   : bridgePrinterName
                   ? `EPSON: ${bridgePrinterName.slice(0, 12)}`
-                  : 'EPSON LAN'}
+                  : usbReady
+                  ? `USB: ${(usbLabel || 'EPSON').slice(0, 12)}`
+                  : bleReady
+                  ? 'BLE Ready'
+                  : 'Printer Setup'}
               </span>
             </button>
           )}
 
-          {!isWinApp && isWebUsbSupported() && (
+          {!isWinApp && isMobileViewport && (
             <button
               type="button"
-              onClick={handleToggleUsbPrinter}
-              className={`reports-action-btn ${usbReady ? 'rawbt' : 'secondary'}`}
-              title={usbReady ? `EPSON / USB Connected: ${usbLabel} (click to disconnect)` : 'Pair EPSON / USB thermal printer directly in Chrome'}
-              id="pos-epson-usb-btn"
+              onClick={handleToggleBlePrinter}
+              className={`reports-action-btn ${bleReady ? 'rawbt' : 'bluetooth'}`}
+              title={bleReady ? 'Bluetooth BLE printer connected (click to disconnect)' : 'Pair Bluetooth thermal printer'}
+              id="pos-printer-connect-btn"
             >
-              <Usb size={13} />
-              <span>{usbReady ? `USB: ${(usbLabel || 'EPSON').slice(0, 12)}` : 'EPSON USB'}</span>
+              <Bluetooth size={13} />
+              <span>{bleReady ? 'BLE Ready' : 'Pair Printer'}</span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={handleTogglePaperWidth}
-            className="reports-action-btn secondary"
-            title={`Thermal receipt paper width: ${paperWidth}. Click to switch between 80mm (EPSON) and 58mm.`}
-            id="pos-paper-width-btn"
-          >
-            <span>{paperWidth}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleToggleBlePrinter}
-            className={`reports-action-btn ${bleReady ? 'rawbt' : 'bluetooth'}`}
-            title={bleReady ? 'Bluetooth BLE printer connected for instant silent print (click to disconnect)' : 'Pair Bluetooth thermal printer in advance'}
-            id="pos-printer-connect-btn"
-          >
-            <Bluetooth size={13} />
-            <span>{bleReady ? 'BLE Printer Ready' : 'Pair BLE Printer'}</span>
-          </button>
         </div>
       </div>
 
@@ -1408,45 +1387,16 @@ export default function CafeOrderTaking({
 
                 <div className="pos-receipt-footer">
                   <div className="pos-receipt-secondary-row">
-                    {!isWinApp && (
-                      <button
-                        type="button"
-                        onClick={handleSystemPrintCounterBill}
-                        disabled={isPrinting}
-                        className="reports-action-btn rawbt pos-footer-btn"
-                        title="Print to your Windows/Mac Counter Printer (EPSON)"
-                        id="pos-system-print-btn"
-                      >
-                        <Printer size={14} />
-                        <span>EPSON / Print</span>
-                      </button>
-                    )}
-
                     <button
                       type="button"
                       onClick={() => triggerAutomaticPrint(billedOrder)}
                       disabled={isPrinting}
-                      className="reports-action-btn bluetooth pos-footer-btn"
+                      className="reports-action-btn rawbt pos-footer-btn"
                       id="pos-reprint-btn"
                     >
                       {isPrinting ? <Loader2 size={14} className="spin-slow" /> : <Printer size={14} />}
-                      <span>{isPrinting ? 'Printing...' : didPrintReceipt ? 'Reprint' : 'Print Bill'}</span>
+                      <span>{isPrinting ? 'Printing...' : didPrintReceipt ? 'Reprint Bill' : 'Print Bill'}</span>
                     </button>
-
-                    {isWinApp && !bleReady && (
-                      <button
-                        type="button"
-                        onClick={handleOpenWinPrinterModal}
-                        disabled={isPrinting}
-                        className="reports-action-btn secondary pos-footer-btn"
-                        title="Pick installed Windows USB or LAN printer (EPSON / Helett H80I / POS-80)"
-                        id="pos-change-usb-printer-btn"
-                      >
-                        <span>
-                          {savedLanIp ? `LAN ${savedLanIp}` : savedWinPrinter ? savedWinPrinter.slice(0, 12) : 'Change Printer'}
-                        </span>
-                      </button>
-                    )}
 
                     <button
                       type="button"
@@ -1582,8 +1532,18 @@ export default function CafeOrderTaking({
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '0.74rem', fontWeight: 600, opacity: 0.85 }}>Printer Logo Format:</span>
-                  <div style={{ display: 'flex', gap: '0.35rem' }}>
+                  <span style={{ fontSize: '0.74rem', fontWeight: 600, opacity: 0.85 }}>Paper Roll &amp; Format:</span>
+                  <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={handleTogglePaperWidth}
+                      className="reports-action-btn secondary"
+                      style={{ padding: '0.3rem 0.6rem', fontSize: '0.74rem' }}
+                      id="pos-paper-width-btn"
+                      title="Toggle 80mm / 58mm roll width"
+                    >
+                      <span>Roll: {paperWidth}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleChangeLanRasterMode('gs-l')}
@@ -1629,67 +1589,85 @@ export default function CafeOrderTaking({
                 )}
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.15rem' }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>
-                  Or Windows USB / Spooler: {savedLanIp ? 'Disabled while LAN IP is active' : savedWinPrinter || 'Auto-Detect'}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleOpenWinPrinterModal}
-                  disabled={loadingWinPrinters}
-                  className="reports-action-btn secondary"
-                  style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
-                >
-                  <RefreshCw size={12} className={loadingWinPrinters ? 'spin-slow' : ''} />
-                  <span>Refresh</span>
-                </button>
-              </div>
+              <details style={{ border: '1px solid rgba(128,128,128,0.22)', borderRadius: '10px', padding: '0.55rem 0.75rem' }}>
+                <summary style={{ cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600 }}>
+                  Using a USB Cable or Bluetooth Printer Instead?
+                </summary>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', marginTop: '0.6rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                    <span style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                      {savedLanIp ? 'Clear LAN IP or pick USB printer below' : `Active: ${savedWinPrinter || 'Auto-Detect'}`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleOpenWinPrinterModal}
+                      disabled={loadingWinPrinters}
+                      className="reports-action-btn secondary"
+                      style={{ padding: '0.3rem 0.6rem', fontSize: '0.74rem' }}
+                    >
+                      <RefreshCw size={12} className={loadingWinPrinters ? 'spin-slow' : ''} />
+                      <span>Refresh</span>
+                    </button>
+                  </div>
 
-              {winPrinterError && (
-                <div className="receipt-status-banner error">
-                  <span>{winPrinterError}</span>
-                </div>
-              )}
+                  {winPrinterError && (
+                    <div className="receipt-status-banner error">
+                      <span>{winPrinterError}</span>
+                    </div>
+                  )}
 
-              <button
-                type="button"
-                onClick={() => handleSelectWinPrinter('')}
-                className={`reports-action-btn ${!savedWinPrinter ? 'rawbt' : 'secondary'}`}
-                style={{ justifyContent: 'space-between', width: '100%', padding: '0.65rem 0.85rem' }}
-              >
-                <span>Auto-Detect (EPSON / Helett / POS-80 / Default)</span>
-                {!savedWinPrinter && <CheckCircle2 size={14} />}
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectWinPrinter('')}
+                    className={`reports-action-btn ${!savedWinPrinter && !savedLanIp ? 'rawbt' : 'secondary'}`}
+                    style={{ justifyContent: 'space-between', width: '100%', padding: '0.55rem 0.8rem' }}
+                  >
+                    <span>Auto-Detect USB Printer</span>
+                    {!savedWinPrinter && !savedLanIp && <CheckCircle2 size={14} />}
+                  </button>
 
-              {loadingWinPrinters ? (
-                <div style={{ padding: '1rem', textAlign: 'center', fontSize: '0.82rem', opacity: 0.75 }}>
-                  Scanning installed Windows printers...
+                  {loadingWinPrinters ? (
+                    <div style={{ padding: '0.7rem', textAlign: 'center', fontSize: '0.8rem', opacity: 0.75 }}>
+                      Scanning installed Windows printers...
+                    </div>
+                  ) : winPrinters.length === 0 ? (
+                    <div style={{ padding: '0.7rem', fontSize: '0.78rem', opacity: 0.75, border: '1px dashed rgba(128,128,128,0.35)', borderRadius: '8px' }}>
+                      No Windows USB printers found. Plug in USB cable &amp; install driver, then click Refresh.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', maxHeight: '160px', overflowY: 'auto' }}>
+                      {winPrinters.map((p) => {
+                        const isSelected = !savedLanIp && savedWinPrinter === p.name;
+                        return (
+                          <button
+                            key={p.name}
+                            type="button"
+                            onClick={() => handleSelectWinPrinter(p.name)}
+                            className={`reports-action-btn ${isSelected ? 'rawbt' : 'secondary'}`}
+                            style={{ justifyContent: 'space-between', width: '100%', padding: '0.55rem 0.8rem', textAlign: 'left' }}
+                          >
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {p.displayName || p.name}{p.isDefault ? ' (Default)' : ''}
+                            </span>
+                            {isSelected && <CheckCircle2 size={14} />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleToggleBlePrinter}
+                    className={`reports-action-btn ${bleReady ? 'rawbt' : 'bluetooth'}`}
+                    style={{ justifyContent: 'center', width: '100%' }}
+                    id="pos-printer-connect-btn"
+                  >
+                    <Bluetooth size={13} />
+                    <span>{bleReady ? 'BLE Printer Connected (Click to Disconnect)' : 'Pair Bluetooth Thermal Printer'}</span>
+                  </button>
                 </div>
-              ) : winPrinters.length === 0 ? (
-                <div style={{ padding: '0.85rem', fontSize: '0.8rem', opacity: 0.75, border: '1px dashed rgba(128,128,128,0.35)', borderRadius: '8px' }}>
-                  No Windows printers found yet. Ensure your EPSON (LAN or USB) printer is added in Windows Printers &amp; Scanners, then click Refresh.
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', maxHeight: '220px', overflowY: 'auto' }}>
-                  {winPrinters.map((p) => {
-                    const isSelected = savedWinPrinter === p.name;
-                    return (
-                      <button
-                        key={p.name}
-                        type="button"
-                        onClick={() => handleSelectWinPrinter(p.name)}
-                        className={`reports-action-btn ${isSelected ? 'rawbt' : 'secondary'}`}
-                        style={{ justifyContent: 'space-between', width: '100%', padding: '0.6rem 0.85rem', textAlign: 'left' }}
-                      >
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {p.displayName || p.name}{p.isDefault ? ' (Default)' : ''}
-                        </span>
-                        {isSelected && <CheckCircle2 size={14} />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              </details>
             </div>
           </div>
         </div>
@@ -1794,8 +1772,17 @@ export default function CafeOrderTaking({
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.76rem', fontWeight: 600, opacity: 0.85 }}>Printer Logo Format:</span>
-                <div style={{ display: 'flex', gap: '0.35rem' }}>
+                <span style={{ fontSize: '0.76rem', fontWeight: 600, opacity: 0.85 }}>Paper Roll &amp; Format:</span>
+                <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={handleTogglePaperWidth}
+                    className="reports-action-btn secondary"
+                    style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
+                    id="pos-paper-width-btn"
+                  >
+                    <span>Roll: {paperWidth}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleChangeLanRasterMode('gs-l')}
@@ -1816,6 +1803,36 @@ export default function CafeOrderTaking({
                   </button>
                 </div>
               </div>
+
+              <details style={{ border: '1px solid rgba(128,128,128,0.22)', borderRadius: '10px', padding: '0.5rem 0.7rem' }}>
+                <summary style={{ cursor: 'pointer', fontSize: '0.76rem', fontWeight: 600 }}>
+                  Other Printers (USB Cable / Bluetooth)
+                </summary>
+                <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
+                  {isWebUsbSupported() && (
+                    <button
+                      type="button"
+                      onClick={handleToggleUsbPrinter}
+                      className={`reports-action-btn ${usbReady ? 'rawbt' : 'secondary'}`}
+                      style={{ flex: 1, justifyContent: 'center' }}
+                      id="pos-epson-usb-btn"
+                    >
+                      <Usb size={13} />
+                      <span>{usbReady ? `USB: ${(usbLabel || 'EPSON').slice(0, 12)}` : 'Pair EPSON USB'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleToggleBlePrinter}
+                    className={`reports-action-btn ${bleReady ? 'rawbt' : 'bluetooth'}`}
+                    style={{ flex: 1, justifyContent: 'center' }}
+                    id="pos-printer-connect-btn"
+                  >
+                    <Bluetooth size={13} />
+                    <span>{bleReady ? 'BLE Ready' : 'Pair BLE Printer'}</span>
+                  </button>
+                </div>
+              </details>
 
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                 <button

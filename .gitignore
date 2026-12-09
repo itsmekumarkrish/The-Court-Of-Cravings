@@ -29,6 +29,7 @@ android-app/app/build
 android-app/local.properties
 windows-app/node_modules
 windows-app/dist
+windows-app/web-dist
 windows-app/.builder-*.json
 *.iml
 *.pdf

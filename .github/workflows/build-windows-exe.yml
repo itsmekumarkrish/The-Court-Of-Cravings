@@ -4,6 +4,9 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - 'src/**'
+      - 'public/**'
+      - 'package.json'
       - 'windows-app/**'
       - '.github/workflows/build-windows-exe.yml'
 
@@ -19,16 +22,25 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Install root app dependencies & build bundled offline UI
+        run: |
+          npm install
+          npm run build
+
       - name: Install Windows app dependencies
         working-directory: windows-app
         run: npm install
 
       - name: Build Mysuru Express Cashier EXE
         working-directory: windows-app
+        env:
+          SKIP_WEB_BUILD: '1'
         run: npm run build:cashier
 
       - name: Build Mysuru Express Owner EXE
         working-directory: windows-app
+        env:
+          SKIP_WEB_BUILD: '1'
         run: npm run build:owner
 
       - name: Upload Cashier & Owner Windows EXEs

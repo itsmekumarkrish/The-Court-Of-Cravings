@@ -27,6 +27,7 @@
       "preload.js",
       "flavor.json",
       "app-flavors.json",
+      "web-dist/**/*",
       "build/icon.png",
       "build/icon.ico"
     ],

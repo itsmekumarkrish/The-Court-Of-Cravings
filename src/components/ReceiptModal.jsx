@@ -150,8 +150,9 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
     setBtSuccess(false);
     setIsPrintingBt(true);
     try {
+      const scope = sourceMeta.isDelivery ? 'delivery' : 'counter';
       let msg;
-      if (!sourceMeta.isDelivery) {
+      if (!sourceMeta.isDelivery && !isPersistentBleConnected()) {
         const bridge = await checkWindowsBridgeHealth(350);
         const savedLanIp = getSavedEpsonLanIp(restaurant?.id);
         if (bridge?.ok && (bridge?.printer || savedLanIp)) {
@@ -159,6 +160,16 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
             setBtStatus(status);
           }, bridge.printer, savedLanIp);
         }
+      }
+      if (!msg && isPersistentUsbConnected(scope) && !isPersistentBleConnected()) {
+        msg = await printViaWebUsb(orderWithPayment, restaurant, (status) => {
+          setBtStatus(status);
+        });
+      }
+      if (!msg && isPersistentBleConnected()) {
+        msg = await printViaWebBluetooth(orderWithPayment, restaurant, (status) => {
+          setBtStatus(status);
+        });
       }
       if (!msg) {
         msg = await printViaSystemDialog(orderWithPayment, restaurant, (status) => {
@@ -380,48 +391,53 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
 
         {/* Actions Footer */}
         <div className="receipt-actions-footer no-print">
-          {/* System / OS Thermal Print (Counter uses EPSON; Delivery shows separate Delivery Print) */}
-          <button
-            type="button"
-            onClick={handleSystemPrint}
-            disabled={isPrintingBt}
-            className="reports-action-btn rawbt"
-            style={{ flex: 1, justifyContent: 'center' }}
-            id="system-print-receipt-btn"
-            title={
-              sourceMeta.isDelivery
-                ? 'Print slip to your separate Swiggy / Zomato printer'
-                : 'Print receipt to your Counter printer (EPSON)'
-            }
-          >
-            <Printer size={14} />
-            <span>{sourceMeta.isDelivery ? 'Delivery Print' : 'EPSON / Print'}</span>
-          </button>
+          {isWindowsDesktopApp() ? (
+            <button
+              type="button"
+              onClick={handleBluetoothPrint}
+              disabled={isPrintingBt}
+              className="reports-action-btn rawbt"
+              style={{ flex: 1, justifyContent: 'center' }}
+              id="bluetooth-print-receipt-btn"
+              title="Print receipt to your configured Counter Printer"
+            >
+              {isPrintingBt ? <Loader2 size={14} className="spin-slow" /> : <Printer size={14} />}
+              <span>{isPrintingBt ? 'Printing...' : 'Print Receipt'}</span>
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={handleSystemPrint}
+                disabled={isPrintingBt}
+                className="reports-action-btn rawbt"
+                style={{ flex: 1, justifyContent: 'center' }}
+                id="system-print-receipt-btn"
+                title={
+                  sourceMeta.isDelivery
+                    ? 'Print slip to your separate Swiggy / Zomato printer'
+                    : 'Print receipt to your Counter printer (EPSON)'
+                }
+              >
+                <Printer size={14} />
+                <span>{sourceMeta.isDelivery ? 'Delivery Print' : 'Print Receipt'}</span>
+              </button>
 
-          {/* Direct Thermal Print: Scoped separately for Counter EPSON vs Swiggy/Zomato printer */}
-          <button 
-            onClick={handleBluetoothPrint}
-            disabled={isPrintingBt}
-            className="reports-action-btn bluetooth"
-            style={{ flex: 1, justifyContent: 'center' }}
-            id="bluetooth-print-receipt-btn"
-            title={
-              sourceMeta.isDelivery
-                ? 'Print directly via assigned Swiggy / Zomato USB, LAN, or BLE printer'
-                : isWindowsDesktopApp()
-                ? 'Print directly via Counter Windows Printer (EPSON / Helett H80I) or Bluetooth'
-                : 'Print via Counter USB / Bluetooth / Serial'
-            }
-          >
-            {isPrintingBt ? <Loader2 size={14} className="spin-slow" /> : <Bluetooth size={14} />}
-            <span>
-              {isPrintingBt
-                ? 'Printing...'
-                : isWindowsDesktopApp() && (!sourceMeta.isDelivery || getSavedWindowsPrinter(restaurant?.id, 'delivery'))
-                ? 'USB / Thermal'
-                : 'BT / Serial'}
-            </span>
-          </button>
+              {isAndroid && (
+                <button
+                  onClick={handleBluetoothPrint}
+                  disabled={isPrintingBt}
+                  className="reports-action-btn bluetooth"
+                  style={{ flex: 1, justifyContent: 'center' }}
+                  id="bluetooth-print-receipt-btn"
+                  title="Print via Bluetooth thermal printer"
+                >
+                  {isPrintingBt ? <Loader2 size={14} className="spin-slow" /> : <Bluetooth size={14} />}
+                  <span>{isPrintingBt ? 'Printing...' : 'Bluetooth Print'}</span>
+                </button>
+              )}
+            </>
+          )}
 
           <button 
             onClick={onClose}

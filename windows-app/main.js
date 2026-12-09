@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const net = require('node:net');
 const path = require('node:path');
@@ -22,12 +23,121 @@ function loadFlavorConfig() {
 const ACTIVE_FLAVOR = loadFlavorConfig();
 const APP_BASE_URL = ACTIVE_FLAVOR.startUrl || 'https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=pos';
 const IS_OWNER_FLAVOR = ACTIVE_FLAVOR.flavor === 'owner';
+const BUNDLED_WEB_DIR = path.join(__dirname, 'web-dist');
+const BUNDLED_INDEX_PATH = path.join(BUNDLED_WEB_DIR, 'index.html');
 
 const ALLOWED_HOSTS = new Set([
+  '127.0.0.1',
+  'localhost',
   'myfoodcart-hub.vercel.app',
   'the-court-of-cravings.vercel.app',
   'hoas-hub.vercel.app'
 ]);
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.cmd': 'text/plain; charset=utf-8'
+};
+
+let localWebServer = null;
+let localWebOrigin = '';
+
+function resolveAppUrl(pathOrFullUrl) {
+  try {
+    const parsed = new URL(pathOrFullUrl, 'https://myfoodcart-hub.vercel.app');
+    const rel = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    if (localWebOrigin) {
+      return `${localWebOrigin}${rel}`;
+    }
+    return `https://myfoodcart-hub.vercel.app${rel}`;
+  } catch {
+    return localWebOrigin ? `${localWebOrigin}/u/mysuru-express/?view=pos` : APP_BASE_URL;
+  }
+}
+
+function startBundledWebServer() {
+  if (localWebOrigin) return Promise.resolve(localWebOrigin);
+  if (!fs.existsSync(BUNDLED_INDEX_PATH)) {
+    return Promise.resolve('');
+  }
+
+  return new Promise((resolve) => {
+    const server = http.createServer((req, res) => {
+      try {
+        const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+        let pathname = decodeURIComponent(reqUrl.pathname || '/');
+        if (pathname === '/') {
+          pathname = '/index.html';
+        }
+        const safeRel = path.normalize(pathname).replace(/^([.]{2}[/\\])+/, '').replace(/^[/\\]+/, '');
+        let filePath = path.resolve(BUNDLED_WEB_DIR, safeRel);
+        if (!filePath.startsWith(path.resolve(BUNDLED_WEB_DIR))) {
+          res.writeHead(403);
+          res.end('Forbidden');
+          return;
+        }
+
+        if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+          filePath = BUNDLED_INDEX_PATH;
+        }
+
+        const ext = path.extname(filePath).toLowerCase();
+        const mime = MIME_TYPES[ext] || 'application/octet-stream';
+        const cacheHeader = ext === '.html' ? 'no-cache' : 'public, max-age=31536000';
+        res.writeHead(200, {
+          'Content-Type': mime,
+          'Cache-Control': cacheHeader
+        });
+        fs.createReadStream(filePath).pipe(res);
+      } catch {
+        try {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+          fs.createReadStream(BUNDLED_INDEX_PATH).pipe(res);
+        } catch {
+          res.writeHead(500);
+          res.end('Offline UI read error');
+        }
+      }
+    });
+
+    const preferredPort = IS_OWNER_FLAVOR ? 47822 : 47821;
+    let triedFallbackPort = false;
+    server.on('error', (err) => {
+      if (err && err.code === 'EADDRINUSE' && !triedFallbackPort) {
+        triedFallbackPort = true;
+        server.listen(0, '127.0.0.1');
+        return;
+      }
+      resolve('');
+    });
+    server.on('listening', () => {
+      const addr = server.address();
+      if (addr && typeof addr === 'object' && addr.port) {
+        localWebServer = server;
+        localWebOrigin = `http://127.0.0.1:${addr.port}`;
+        resolve(localWebOrigin);
+      } else {
+        resolve('');
+      }
+    });
+
+    server.listen(preferredPort, '127.0.0.1');
+  });
+}
 
 app.setAppUserModelId(ACTIVE_FLAVOR.appId || 'com.myfoodcart.mysuruexpress.cashier');
 
@@ -178,8 +288,8 @@ function buildOfflineHtml() {
 <body>
   <div class="card">
     <h1>Connection Issue</h1>
-    <p>Could not reach ${escapeHtml(ACTIVE_FLAVOR.productName)} servers. Check the Windows PC internet connection and click Retry.</p>
-    <button onclick="window.location.href='${APP_BASE_URL}'">Retry Now</button>
+    <p>Could not reach ${escapeHtml(ACTIVE_FLAVOR.productName)}. Check the connection and click Retry.</p>
+    <button onclick="window.location.href='${resolveAppUrl(APP_BASE_URL)}'">Retry Now</button>
   </div>
 </body>
 </html>
@@ -195,27 +305,27 @@ function buildApplicationMenu() {
           {
             label: 'Reports & Audit',
             accelerator: 'CmdOrCtrl+Home',
-            click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=reports')
+            click: () => mainWindow?.loadURL(resolveAppUrl('/u/mysuru-express/?view=reports'))
           },
           {
             label: 'Daily Statement',
-            click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=statement')
+            click: () => mainWindow?.loadURL(resolveAppUrl('/u/mysuru-express/?view=statement'))
           },
           {
             label: 'Menu Manager',
-            click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=menu-manager')
+            click: () => mainWindow?.loadURL(resolveAppUrl('/u/mysuru-express/?view=menu-manager'))
           },
           {
             label: 'Live Kitchen View',
-            click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=kitchen')
+            click: () => mainWindow?.loadURL(resolveAppUrl('/u/mysuru-express/?view=kitchen'))
           },
           {
             label: 'Counter POS',
-            click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=pos')
+            click: () => mainWindow?.loadURL(resolveAppUrl('/u/mysuru-express/?view=pos'))
           },
           {
             label: 'Company Master HQ',
-            click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/master/')
+            click: () => mainWindow?.loadURL(resolveAppUrl('/master/'))
           },
           { type: 'separator' },
           {
@@ -242,15 +352,15 @@ function buildApplicationMenu() {
         {
           label: 'Counter POS (Take Order)',
           accelerator: 'CmdOrCtrl+Home',
-          click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=pos')
+          click: () => mainWindow?.loadURL(resolveAppUrl('/u/mysuru-express/?view=pos'))
         },
         {
           label: 'Live Kitchen View',
-          click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=kitchen')
+          click: () => mainWindow?.loadURL(resolveAppUrl('/u/mysuru-express/?view=kitchen'))
         },
         {
           label: 'Split Desk (POS + Kitchen)',
-          click: () => mainWindow?.loadURL('https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=desk')
+          click: () => mainWindow?.loadURL(resolveAppUrl('/u/mysuru-express/?view=desk'))
         },
         { type: 'separator' },
         {
@@ -397,7 +507,7 @@ function createWindow() {
   Menu.setApplicationMenu(buildApplicationMenu());
 
   mainWindow.maximize();
-  mainWindow.loadURL(APP_BASE_URL);
+  mainWindow.loadURL(resolveAppUrl(APP_BASE_URL));
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     try {
@@ -664,9 +774,21 @@ function registerPrinterIpc() {
   });
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  await startBundledWebServer();
   registerPrinterIpc();
   createWindow();
+});
+
+app.on('will-quit', () => {
+  if (localWebServer) {
+    try {
+      localWebServer.close();
+    } catch {
+      // ignore close error
+    }
+    localWebServer = null;
+  }
 });
 
 app.on('window-all-closed', () => {
