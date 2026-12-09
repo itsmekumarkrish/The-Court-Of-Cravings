@@ -5275,16 +5275,31 @@ select {
 
 .pos-receipt-secondary-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.6rem;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0.55rem;
 }
 
 .pos-footer-btn {
   width: 100%;
+  min-height: 40px;
   justify-content: center;
   white-space: nowrap;
   padding: 0.55rem 0.75rem;
   font-size: 0.78rem;
+  border-radius: var(--radius-full);
+  gap: 0.4rem;
+}
+
+@media (max-width: 480px) {
+  .pos-receipt-secondary-row {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pos-receipt-secondary-row > .pos-footer-btn:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 
 .btn-pos-next-order {
@@ -7739,4 +7754,68 @@ select {
     -webkit-app-region: no-drag;
     app-region: no-drag;
   }
+}
+
+/* ============================================================================
+   MOBILE HEADER QUICK ICON + SWIGGY / ZOMATO HEADER BUTTON
+   ============================================================================ */
+.mobile-header-right {
+  display: none;
+  align-items: center;
+  gap: 0.42rem;
+  flex-shrink: 0;
+}
+
+.mobile-header-icon-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.mobile-header-icon-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(197, 168, 128, 0.14);
+  border: 1px solid rgba(197, 168, 128, 0.45);
+  color: #E8CDA0;
+  transition: all 0.18s ease;
+}
+
+.mobile-header-icon-btn.delivery {
+  background: rgba(197, 168, 128, 0.14);
+  border-color: rgba(197, 168, 128, 0.45);
+  color: #E8CDA0;
+}
+
+.mobile-header-icon-btn[aria-disabled="true"],
+.btn-admin-nav.delivery-nav-btn[aria-disabled="true"] {
+  cursor: default;
+}
+
+@media (max-width: 680px) {
+  .mobile-header-right {
+    display: inline-flex;
+  }
+
+  .mobile-header-right .mobile-menu-toggle-btn {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 400px) {
+  .mobile-header-icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+  }
+}
+
+.btn-admin-nav.delivery-nav-btn {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: rgba(255, 255, 255, 0.94);
 }

@@ -98,6 +98,28 @@ export const PRIMARY_OUTLET = {
   isActive: true
 };
 
+export const MYSURU_EXPRESS_FALLBACK = {
+  id: 'mysuru-express',
+  name: 'Mysuru Express',
+  shortName: 'Mysuru Express',
+  tagline: '100% Pure Veg',
+  branchName: '',
+  phone: '',
+  address: '',
+  gstin: '',
+  currency: '₹',
+  logo: '/mysuru-express-logo.png',
+  logoWhite: '/mysuru-express-logo-white.png',
+  printerHeaderImage: '/mysuru-express-printer-header.png',
+  staffPin: '1234',
+  takeOrderPin: DEFAULT_TAKE_ORDER_PIN,
+  defaultView: 'pos',
+  permissions: getDefaultOutletPermissions('mysuru-express', 'pos'),
+  hasCocHd: false,
+  isPrimary: false,
+  isActive: true
+};
+
 let outletChannel = null;
 try {
   if (typeof window !== 'undefined' && window.BroadcastChannel) {
@@ -205,7 +227,10 @@ export function getOutlets({ includeInactive = true } = {}) {
 
 export function getOutletById(outletId) {
   const all = getOutlets({ includeInactive: true });
-  return all.find(o => o.id === outletId) || all[0] || PRIMARY_OUTLET;
+  const matched = all.find(o => o.id === outletId);
+  if (matched) return matched;
+  if (outletId === 'mysuru-express') return MYSURU_EXPRESS_FALLBACK;
+  return all[0] || PRIMARY_OUTLET;
 }
 
 export function getDefaultOutletView(outletId) {

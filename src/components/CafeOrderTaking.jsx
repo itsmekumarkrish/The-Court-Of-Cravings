@@ -9,13 +9,30 @@ import {
 } from '../services/menuService';
 import {
   printOrderAutomatically,
+  printViaSystemDialog,
+  checkWindowsBridgeHealth,
+  printViaWindowsBridge,
+  scanWindowsBridgeLanPrinters,
+  testWindowsBridgeLanIp,
+  getSavedEpsonLanIp,
+  setSavedEpsonLanIp,
+  normalizeLanIpInput,
+  getLanRasterMode,
+  setLanRasterMode,
   connectPersistentBlePrinter,
   reconnectSavedBlePrinter,
   disconnectPersistentBlePrinter,
   isPersistentBleConnected,
+  isWebUsbSupported,
+  connectPersistentUsbPrinter,
+  reconnectSavedUsbPrinter,
+  disconnectPersistentUsbPrinter,
+  isPersistentUsbConnected,
+  getPersistentUsbLabel,
   getTransparentPrintLogoDataUrl,
   isWindowsDesktopApp,
   getPrinterPaperWidth,
+  setPrinterPaperWidth,
   getSavedWindowsPrinter,
   setSavedWindowsPrinter,
   listWindowsThermalPrinters
@@ -37,7 +54,7 @@ import {
 import {
   Search, X, Banknote, Smartphone,
   Bluetooth, CheckCircle2, AlertCircle, Loader2, Trash2, Printer, Building2, Lock,
-  Minus, Plus, Usb, RefreshCw
+  Minus, Plus, Usb, RefreshCw, Download
 } from 'lucide-react';
 
 const HD_AUTH_STORAGE_KEY = 'coc_hd_authenticated_v1';
@@ -102,6 +119,18 @@ export default function CafeOrderTaking({
   const [didPrintReceipt, setDidPrintReceipt] = useState(false);
   const [receiptPreviewOrder, setReceiptPreviewOrder] = useState(null);
   const [bleReady, setBleReady] = useState(() => isPersistentBleConnected());
+  const [usbReady, setUsbReady] = useState(() => isPersistentUsbConnected());
+  const [usbLabel, setUsbLabel] = useState(() => (isPersistentUsbConnected() ? getPersistentUsbLabel() : ''));
+  const [bridgePrinterName, setBridgePrinterName] = useState('');
+  const [lanIpInput, setLanIpInput] = useState(() => getSavedEpsonLanIp(currentRestaurantId));
+  const [savedLanIp, setSavedLanIp] = useState(() => getSavedEpsonLanIp(currentRestaurantId));
+  const [showEpsonSetupModal, setShowEpsonSetupModal] = useState(false);
+  const [bridgeChecking, setBridgeChecking] = useState(false);
+  const [bridgeScanning, setBridgeScanning] = useState(false);
+  const [scannedIps, setScannedIps] = useState([]);
+  const [bridgeCheckMsg, setBridgeCheckMsg] = useState('');
+  const [paperWidthOverride, setPaperWidthOverride] = useState(null);
+  const [lanRasterModeOverride, setLanRasterModeOverride] = useState(null);
   const [autoPrintPref, setAutoPrintPref] = useState(() => ({
     outletId: currentRestaurantId,
     enabled: readStoredAutoPrint(currentRestaurantId)
@@ -141,10 +170,32 @@ export default function CafeOrderTaking({
         setBleReady(true);
       }
     });
+    reconnectSavedUsbPrinter().then(label => {
+      if (active && label) {
+        setUsbReady(true);
+        setUsbLabel(label);
+      }
+    });
+    if (!isWindowsDesktopApp()) {
+      checkWindowsBridgeHealth(450).then(info => {
+        if (active && info?.ok) {
+          if (info.printer) {
+            setBridgePrinterName(info.printer);
+            if (/epson|tm-|80/i.test(info.printer)) {
+              setPrinterPaperWidth(currentRestaurantId, '80mm');
+              setPaperWidthOverride({ outletId: currentRestaurantId, width: '80mm' });
+            }
+          } else if (getSavedEpsonLanIp(currentRestaurantId)) {
+            setPrinterPaperWidth(currentRestaurantId, '80mm');
+            setPaperWidthOverride({ outletId: currentRestaurantId, width: '80mm' });
+          }
+        }
+      });
+    }
     return () => {
       active = false;
     };
-  }, []);
+  }, [currentRestaurantId]);
 
   const restaurant = useMemo(() => {
     return outlets.find(o => o.id === currentRestaurantId) || getOutletById(currentRestaurantId);
@@ -189,7 +240,26 @@ export default function CafeOrderTaking({
     canRoleAccessView(restaurant, 'cashier', 'kitchen')
   );
 
-  const paperWidth = getPrinterPaperWidth(restaurant.id);
+  const paperWidth =
+    paperWidthOverride && paperWidthOverride.outletId === restaurant.id
+      ? paperWidthOverride.width
+      : getPrinterPaperWidth(restaurant.id);
+
+  const handleTogglePaperWidth = () => {
+    const nextWidth = paperWidth === '80mm' ? '58mm' : '80mm';
+    setPrinterPaperWidth(restaurant.id, nextWidth);
+    setPaperWidthOverride({ outletId: restaurant.id, width: nextWidth });
+  };
+
+  const lanRasterMode =
+    lanRasterModeOverride && lanRasterModeOverride.outletId === restaurant.id
+      ? lanRasterModeOverride.mode
+      : getLanRasterMode(restaurant.id);
+
+  const handleChangeLanRasterMode = (mode) => {
+    const saved = setLanRasterMode(restaurant.id, mode);
+    setLanRasterModeOverride({ outletId: restaurant.id, mode: saved });
+  };
 
   const savedWinPrinter =
     savedWinPrinterPref && savedWinPrinterPref.outletId === restaurant.id
@@ -198,6 +268,7 @@ export default function CafeOrderTaking({
 
   const handleOpenWinPrinterModal = async () => {
     setShowWinPrinterModal(true);
+    setBridgeCheckMsg('');
     setLoadingWinPrinters(true);
     setWinPrinterError('');
     try {
@@ -211,6 +282,9 @@ export default function CafeOrderTaking({
   };
 
   const handleSelectWinPrinter = (printerName) => {
+    setSavedEpsonLanIp(restaurant.id, '');
+    setSavedLanIp('');
+    setLanIpInput('');
     setSavedWindowsPrinter(restaurant.id, printerName);
     setSavedWinPrinterPref({ outletId: restaurant.id, name: printerName });
     setShowWinPrinterModal(false);
@@ -317,6 +391,164 @@ export default function CafeOrderTaking({
     }
   };
 
+  const handleToggleUsbPrinter = async () => {
+    if (isPersistentUsbConnected()) {
+      disconnectPersistentUsbPrinter();
+      setUsbReady(false);
+      setUsbLabel('');
+      return;
+    }
+    try {
+      setPrintError('');
+      const label = await connectPersistentUsbPrinter();
+      setUsbReady(true);
+      setUsbLabel(label || 'EPSON Thermal');
+      if (/epson|tm-|80/i.test(label || '')) {
+        setPrinterPaperWidth(restaurant.id, '80mm');
+        setPaperWidthOverride({ outletId: restaurant.id, width: '80mm' });
+      }
+    } catch (err) {
+      if (err?.name !== 'NotFoundError') {
+        setPrintError(err?.message || 'Could not connect EPSON USB printer.');
+      }
+    }
+  };
+
+  const handleCheckEpsonBridge = async () => {
+    setBridgeChecking(true);
+    setBridgeCheckMsg('');
+    try {
+      const info = await checkWindowsBridgeHealth(800);
+      if (!info?.ok) {
+        setBridgePrinterName('');
+        setBridgeCheckMsg('Helper not running yet. Download & double-click Mysuru-Express-EPSON-Printer.cmd first.');
+        return;
+      }
+      if (info.printer) {
+        setBridgePrinterName(info.printer);
+        setPrinterPaperWidth(restaurant.id, '80mm');
+        setPaperWidthOverride({ outletId: restaurant.id, width: '80mm' });
+        setBridgeCheckMsg(`Connected to Windows printer: ${info.printer} (80mm)!`);
+      } else if (savedLanIp) {
+        const reachable = await testWindowsBridgeLanIp(savedLanIp);
+        setBridgeCheckMsg(
+          reachable
+            ? `Helper running & LAN ${savedLanIp}:9100 is READY!`
+            : `Helper is running, but ${savedLanIp}:9100 did not answer. Check LAN cable / IP.`
+        );
+      } else {
+        setBridgePrinterName('');
+        setBridgeCheckMsg('Helper running! Click "Scan LAN" or enter your EPSON IP address below.');
+      }
+    } finally {
+      setBridgeChecking(false);
+    }
+  };
+
+  const handleScanLanPrinters = async () => {
+    setBridgeScanning(true);
+    setBridgeCheckMsg('');
+    try {
+      const ips = await scanWindowsBridgeLanPrinters();
+      setScannedIps(ips);
+      if (ips.length === 1) {
+        const clean = setSavedEpsonLanIp(restaurant.id, ips[0]);
+        setLanIpInput(clean);
+        setSavedLanIp(clean);
+        setPrinterPaperWidth(restaurant.id, '80mm');
+        setPaperWidthOverride({ outletId: restaurant.id, width: '80mm' });
+        setBridgeCheckMsg(`Found EPSON LAN printer at ${clean}:9100 and saved!`);
+      } else if (ips.length > 1) {
+        setBridgeCheckMsg(`Found ${ips.length} LAN printers. Tap one below to select.`);
+      } else {
+        setBridgeCheckMsg('No Port 9100 printer found on router LAN. Plug the LAN cable into your router (or enter EPSON static IP like 192.168.192.168).');
+      }
+    } catch (err) {
+      setBridgeCheckMsg(
+        err?.message ||
+          (isWinApp
+            ? 'Could not scan LAN printers.'
+            : 'Helper is not running yet. Start the .cmd file first.')
+      );
+    } finally {
+      setBridgeScanning(false);
+    }
+  };
+
+  const handleSaveLanIp = async (ipOverride = null) => {
+    const rawVal = String(ipOverride !== null ? ipOverride : lanIpInput).trim();
+    if (!rawVal) {
+      setSavedEpsonLanIp(restaurant.id, '');
+      setSavedLanIp('');
+      setLanIpInput('');
+      setBridgeCheckMsg('Cleared saved LAN IP.');
+      return;
+    }
+    const clean = normalizeLanIpInput(rawVal);
+    if (!clean) {
+      setSavedEpsonLanIp(restaurant.id, '');
+      setSavedLanIp('');
+      setLanIpInput('');
+      setBridgeCheckMsg('127.0.0.1 is the local computer, not the printer. Click "Scan LAN" or enter the EPSON IP (e.g. 192.168.1.51).');
+      return;
+    }
+    setBridgeChecking(true);
+    setBridgeCheckMsg('');
+    try {
+      const ok = await testWindowsBridgeLanIp(clean);
+      setSavedEpsonLanIp(restaurant.id, clean);
+      setLanIpInput(clean);
+      setSavedLanIp(clean);
+      setPrinterPaperWidth(restaurant.id, '80mm');
+      setPaperWidthOverride({ outletId: restaurant.id, width: '80mm' });
+      setBridgeCheckMsg(
+        ok
+          ? `Connected silently to LAN ${clean}:9100 (80mm)!`
+          : `Saved IP ${clean} (port 9100 did not respond yet — check router/cable or test print).`
+      );
+    } catch {
+      setSavedEpsonLanIp(restaurant.id, clean);
+      setSavedLanIp(clean);
+      setBridgeCheckMsg(
+        isWinApp
+          ? `Saved IP ${clean}. Make sure printer LAN cable is plugged in.`
+          : `Saved IP ${clean}. Start the Windows helper to test.`
+      );
+    } finally {
+      setBridgeChecking(false);
+    }
+  };
+
+  const handleTestEpsonPrint = async () => {
+    setBridgeChecking(true);
+    setBridgeCheckMsg('');
+    try {
+      const targetIp = normalizeLanIpInput(lanIpInput) || savedLanIp;
+      if (isWinApp && targetIp && targetIp !== savedLanIp) {
+        setSavedEpsonLanIp(restaurant.id, targetIp);
+        setSavedLanIp(targetIp);
+      }
+      const sampleOrder = {
+        id: 'TEST',
+        orderSource: 'cafe-pos',
+        orderType: 'regular',
+        paymentMethod: 'cash',
+        createdAt: new Date().toISOString(),
+        items: [{ name: 'EPSON 80mm Test Slip', price: 1, quantity: 1 }],
+        subtotalAmount: 1,
+        discountAmount: 0,
+        totalAmount: 1,
+        notes: 'Counter Printer Test'
+      };
+      const msg = await printViaWindowsBridge(sampleOrder, restaurant, () => {}, bridgePrinterName, targetIp);
+      setBridgeCheckMsg(msg);
+    } catch (err) {
+      setBridgeCheckMsg(err?.message || 'Test print failed.');
+    } finally {
+      setBridgeChecking(false);
+    }
+  };
+
   const triggerAutomaticPrint = async (order, { forceSelectSerial = false } = {}) => {
     setPrintError('');
     setPrintSuccess(false);
@@ -353,6 +585,27 @@ export default function CafeOrderTaking({
       }
     } finally {
       if (guardTimer) clearTimeout(guardTimer);
+      setIsPrinting(false);
+    }
+  };
+
+  const handleSystemPrintCounterBill = async () => {
+    if (!billedOrder) return;
+    setPrintError('');
+    setPrintSuccess(false);
+    setIsPrinting(true);
+    try {
+      const bridge = await checkWindowsBridgeHealth(350);
+      const msg = bridge?.ok
+        ? await printViaWindowsBridge(billedOrder, restaurant, setPrintStatus, bridge.printer)
+        : await printViaSystemDialog(billedOrder, restaurant, setPrintStatus);
+      setDidPrintReceipt(true);
+      setPrintSuccess(true);
+      setPrintStatus(typeof msg === 'string' ? msg : 'Sent to EPSON Printer!');
+    } catch (err) {
+      setPrintStatus('');
+      setPrintError(err?.message || 'Could not print to EPSON.');
+    } finally {
       setIsPrinting(false);
     }
   };
@@ -520,18 +773,75 @@ export default function CafeOrderTaking({
             <button
               type="button"
               onClick={handleOpenWinPrinterModal}
-              className={`reports-action-btn ${savedWinPrinter ? 'rawbt' : 'bluetooth'}`}
+              className={`reports-action-btn ${savedWinPrinter || savedLanIp ? 'rawbt' : 'bluetooth'}`}
               title={
-                savedWinPrinter
-                  ? `Windows USB Printer: ${savedWinPrinter} (click to change)`
-                  : 'Select installed Windows USB thermal printer (Helett H80I / POS-80)'
+                savedLanIp
+                  ? `Direct LAN Printer: ${savedLanIp}:9100 (click to change)`
+                  : savedWinPrinter
+                  ? `Windows Printer (USB / Spooler): ${savedWinPrinter} (click to change)`
+                  : 'Connect LAN Printer (Port 9100) or select installed Windows USB printer'
               }
               id="pos-usb-printer-btn"
             >
-              <Usb size={13} />
-              <span>{savedWinPrinter ? `USB: ${savedWinPrinter.slice(0, 14)}` : 'USB Printer'}</span>
+              <Printer size={13} />
+              <span>
+                {savedLanIp
+                  ? `LAN: ${savedLanIp}`
+                  : savedWinPrinter
+                  ? `Printer: ${savedWinPrinter.slice(0, 14)}`
+                  : 'EPSON / LAN'}
+              </span>
             </button>
           )}
+
+          {!isWinApp && !isMobileViewport && (
+            <button
+              type="button"
+              onClick={() => {
+                setBridgeCheckMsg('');
+                setShowEpsonSetupModal(true);
+              }}
+              className={`reports-action-btn ${(bridgePrinterName || savedLanIp) ? 'rawbt' : 'secondary'}`}
+              title={
+                bridgePrinterName || savedLanIp
+                  ? `Silent EPSON Ready: ${savedLanIp ? `LAN ${savedLanIp}` : bridgePrinterName}`
+                  : 'Connect Windows LAN EPSON printer for 1-click silent billing inside Chrome'
+              }
+              id="pos-chrome-epson-btn"
+            >
+              <Printer size={13} />
+              <span>
+                {savedLanIp
+                  ? `EPSON: ${savedLanIp}`
+                  : bridgePrinterName
+                  ? `EPSON: ${bridgePrinterName.slice(0, 12)}`
+                  : 'EPSON LAN'}
+              </span>
+            </button>
+          )}
+
+          {!isWinApp && isWebUsbSupported() && (
+            <button
+              type="button"
+              onClick={handleToggleUsbPrinter}
+              className={`reports-action-btn ${usbReady ? 'rawbt' : 'secondary'}`}
+              title={usbReady ? `EPSON / USB Connected: ${usbLabel} (click to disconnect)` : 'Pair EPSON / USB thermal printer directly in Chrome'}
+              id="pos-epson-usb-btn"
+            >
+              <Usb size={13} />
+              <span>{usbReady ? `USB: ${(usbLabel || 'EPSON').slice(0, 12)}` : 'EPSON USB'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleTogglePaperWidth}
+            className="reports-action-btn secondary"
+            title={`Thermal receipt paper width: ${paperWidth}. Click to switch between 80mm (EPSON) and 58mm.`}
+            id="pos-paper-width-btn"
+          >
+            <span>{paperWidth}</span>
+          </button>
 
           <button
             type="button"
@@ -1098,6 +1408,20 @@ export default function CafeOrderTaking({
 
                 <div className="pos-receipt-footer">
                   <div className="pos-receipt-secondary-row">
+                    {!isWinApp && (
+                      <button
+                        type="button"
+                        onClick={handleSystemPrintCounterBill}
+                        disabled={isPrinting}
+                        className="reports-action-btn rawbt pos-footer-btn"
+                        title="Print to your Windows/Mac Counter Printer (EPSON)"
+                        id="pos-system-print-btn"
+                      >
+                        <Printer size={14} />
+                        <span>EPSON / Print</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => triggerAutomaticPrint(billedOrder)}
@@ -1115,10 +1439,12 @@ export default function CafeOrderTaking({
                         onClick={handleOpenWinPrinterModal}
                         disabled={isPrinting}
                         className="reports-action-btn secondary pos-footer-btn"
-                        title="Pick installed Windows USB printer (Helett H80I / POS-80)"
+                        title="Pick installed Windows USB or LAN printer (EPSON / Helett H80I / POS-80)"
                         id="pos-change-usb-printer-btn"
                       >
-                        <span>USB Printer</span>
+                        <span>
+                          {savedLanIp ? `LAN ${savedLanIp}` : savedWinPrinter ? savedWinPrinter.slice(0, 12) : 'Change Printer'}
+                        </span>
                       </button>
                     )}
 
@@ -1156,40 +1482,156 @@ export default function CafeOrderTaking({
 
       {showWinPrinterModal && (
         <div
-          className="pos-modal-backdrop"
+          className="receipt-modal-backdrop"
           onClick={() => setShowWinPrinterModal(false)}
           role="dialog"
           aria-modal="true"
           aria-labelledby="win-printer-modal-title"
         >
           <div
-            className="pos-modal-card"
-            style={{ maxWidth: '430px' }}
+            className="receipt-modal-card pos-payment-modal"
+            style={{ maxWidth: '450px' }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="pos-modal-header">
-              <div>
-                <h3 id="win-printer-modal-title" style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700 }}>
-                  Windows USB Thermal Printer
-                </h3>
-                <p style={{ margin: '0.2rem 0 0', fontSize: '0.78rem', opacity: 0.78 }}>
-                  Helett H80I / POS-80 prints silently and auto-cuts on {paperWidth} roll
-                </p>
+            <div className="receipt-modal-head" style={{ textAlign: 'left', padding: '1rem 1.25rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+                <div>
+                  <h3 id="win-printer-modal-title" style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700 }}>
+                    Windows Counter Printer (LAN / USB)
+                  </h3>
+                  <p style={{ margin: '0.2rem 0 0', fontSize: '0.78rem', opacity: 0.78 }}>
+                    Direct LAN IP (Port 9100) needs zero driver • USB works via Windows spooler ({paperWidth} roll)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowWinPrinterModal(false)}
+                  aria-label="Close printer picker"
+                  style={{ background: 'rgba(255,255,255,0.12)', color: '#FFF', borderRadius: '8px', padding: '0.35rem', flexShrink: 0 }}
+                >
+                  <X size={18} />
+                </button>
               </div>
-              <button
-                type="button"
-                className="pos-modal-close"
-                onClick={() => setShowWinPrinterModal(false)}
-                aria-label="Close printer picker"
-              >
-                <X size={18} />
-              </button>
             </div>
 
-            <div style={{ padding: '0.9rem 1.25rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.15rem' }}>
+            <div style={{ padding: '0.9rem 1.25rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.65rem', maxHeight: '78vh', overflowY: 'auto' }}>
+              <div style={{ background: '#FAF6F0', padding: '0.75rem 0.85rem', borderRadius: '10px', border: '1px solid #E5D9C5', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                  <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                    Direct LAN Printer (Port 9100)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleScanLanPrinters}
+                    disabled={bridgeScanning}
+                    className="reports-action-btn rawbt"
+                    style={{ padding: '0.35rem 0.7rem', fontSize: '0.75rem' }}
+                    id="win-scan-lan-btn"
+                  >
+                    {bridgeScanning ? <Loader2 size={12} className="spin-slow" /> : <RefreshCw size={12} />}
+                    <span>{bridgeScanning ? 'Scanning...' : 'Scan LAN'}</span>
+                  </button>
+                </div>
+
+                {scannedIps.length > 0 && (
+                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    {scannedIps.map((ip) => (
+                      <button
+                        key={ip}
+                        type="button"
+                        className={`reports-action-btn ${savedLanIp === ip ? 'rawbt' : 'secondary'}`}
+                        onClick={() => handleSaveLanIp(ip)}
+                      >
+                        <span>Select {ip}:9100</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    className="pos-note-input"
+                    style={{ flex: 1, margin: 0, background: '#FFF' }}
+                    placeholder="Printer IP (e.g. 192.168.1.51)"
+                    value={lanIpInput}
+                    onChange={(e) => setLanIpInput(e.target.value)}
+                    id="win-epson-lan-ip-input"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleSaveLanIp()}
+                    disabled={bridgeChecking}
+                    className="reports-action-btn bluetooth"
+                    id="win-save-lan-ip-btn"
+                  >
+                    <span>Save IP</span>
+                  </button>
+                  {savedLanIp && (
+                    <button
+                      type="button"
+                      onClick={() => handleSaveLanIp('')}
+                      disabled={bridgeChecking}
+                      className="reports-action-btn secondary"
+                      title="Clear Direct LAN IP and use Windows USB/Spooler printer instead"
+                      id="win-clear-lan-ip-btn"
+                    >
+                      <span>Clear</span>
+                    </button>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.74rem', fontWeight: 600, opacity: 0.85 }}>Printer Logo Format:</span>
+                  <div style={{ display: 'flex', gap: '0.35rem' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleChangeLanRasterMode('gs-l')}
+                      className={`reports-action-btn ${lanRasterMode === 'gs-l' ? 'rawbt' : 'secondary'}`}
+                      style={{ padding: '0.3rem 0.6rem', fontSize: '0.74rem' }}
+                      id="win-raster-epson-btn"
+                    >
+                      <span>EPSON (TM)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleChangeLanRasterMode('gs-v-0')}
+                      className={`reports-action-btn ${lanRasterMode === 'gs-v-0' ? 'rawbt' : 'secondary'}`}
+                      style={{ padding: '0.3rem 0.6rem', fontSize: '0.74rem' }}
+                      id="win-raster-pos80-btn"
+                    >
+                      <span>Standard (POS-80)</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                  <span style={{ fontSize: '0.76rem', opacity: 0.85 }}>
+                    {savedLanIp ? `Active LAN: ${savedLanIp}:9100 (${paperWidth})` : 'No LAN IP saved'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleTestEpsonPrint}
+                    disabled={bridgeChecking || (!savedLanIp && !normalizeLanIpInput(lanIpInput))}
+                    className="reports-action-btn rawbt"
+                    style={{ padding: '0.38rem 0.75rem', fontSize: '0.76rem' }}
+                    id="win-test-lan-btn"
+                  >
+                    <Printer size={13} />
+                    <span>Test LAN Print</span>
+                  </button>
+                </div>
+
+                {bridgeCheckMsg && (
+                  <div className="receipt-status-banner info" style={{ margin: 0 }}>
+                    <span>{bridgeCheckMsg}</span>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.15rem' }}>
                 <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>
-                  Current: {savedWinPrinter || 'Auto-Detect (Helett / POS-80 / Default)'}
+                  Or Windows USB / Spooler: {savedLanIp ? 'Disabled while LAN IP is active' : savedWinPrinter || 'Auto-Detect'}
                 </span>
                 <button
                   type="button"
@@ -1215,7 +1657,7 @@ export default function CafeOrderTaking({
                 className={`reports-action-btn ${!savedWinPrinter ? 'rawbt' : 'secondary'}`}
                 style={{ justifyContent: 'space-between', width: '100%', padding: '0.65rem 0.85rem' }}
               >
-                <span>Auto-Detect (Helett / POS-80 / Default)</span>
+                <span>Auto-Detect (EPSON / Helett / POS-80 / Default)</span>
                 {!savedWinPrinter && <CheckCircle2 size={14} />}
               </button>
 
@@ -1225,7 +1667,7 @@ export default function CafeOrderTaking({
                 </div>
               ) : winPrinters.length === 0 ? (
                 <div style={{ padding: '0.85rem', fontSize: '0.8rem', opacity: 0.75, border: '1px dashed rgba(128,128,128,0.35)', borderRadius: '8px' }}>
-                  No Windows printers found yet. Install the Helett H80I Windows driver when the printer arrives, plug in the USB cable, and click Refresh.
+                  No Windows printers found yet. Ensure your EPSON (LAN or USB) printer is added in Windows Printers &amp; Scanners, then click Refresh.
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', maxHeight: '220px', overflowY: 'auto' }}>
@@ -1246,6 +1688,172 @@ export default function CafeOrderTaking({
                       </button>
                     );
                   })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showEpsonSetupModal && (
+        <div
+          className="receipt-modal-backdrop"
+          onClick={() => setShowEpsonSetupModal(false)}
+          role="dialog"
+          aria-modal="true"
+          id="pos-epson-setup-modal"
+        >
+          <div className="receipt-modal-card pos-payment-modal" style={{ maxWidth: '480px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="receipt-modal-head" style={{ textAlign: 'left', padding: '1rem 1.25rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 700 }}>
+                    Connect Windows LAN Printer (EPSON)
+                  </h3>
+                  <p style={{ margin: '0.2rem 0 0', fontSize: '0.76rem', opacity: 0.78 }}>
+                    Silent 1-click printing inside Chrome (zero System Print popup)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowEpsonSetupModal(false)}
+                  aria-label="Close EPSON setup"
+                  style={{ background: 'rgba(255,255,255,0.12)', color: '#FFF', borderRadius: '8px', padding: '0.35rem', flexShrink: 0 }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div style={{ padding: '1rem 1.25rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.82rem' }}>
+              <div style={{ background: '#FAF6F0', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #E5D9C5', lineHeight: 1.5 }}>
+                <div><strong>1.</strong> Connect the EPSON LAN cable to your <strong>router</strong> (or laptop) &amp; run the Windows helper.</div>
+                <div><strong>2.</strong> Click <strong>Scan LAN</strong> (or enter your EPSON IP printed on its rear Status button slip).</div>
+                <div><strong>3.</strong> Click <strong>Test EPSON Print</strong>, then turn <strong>Auto-Print: ON</strong>.</div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <a
+                  href="/windows-epson-bridge.cmd"
+                  download="Mysuru-Express-EPSON-Printer.cmd"
+                  className="reports-action-btn secondary"
+                  style={{ flex: 1, justifyContent: 'center', textDecoration: 'none', padding: '0.55rem 0.8rem' }}
+                  id="pos-download-epson-bridge-btn"
+                >
+                  <Download size={14} />
+                  <span>Download Updated Helper (.cmd)</span>
+                </a>
+
+                <button
+                  type="button"
+                  onClick={handleScanLanPrinters}
+                  disabled={bridgeScanning}
+                  className="reports-action-btn rawbt"
+                  style={{ justifyContent: 'center', padding: '0.55rem 0.85rem' }}
+                  id="pos-scan-lan-btn"
+                >
+                  {bridgeScanning ? <Loader2 size={14} className="spin-slow" /> : <RefreshCw size={14} />}
+                  <span>{bridgeScanning ? 'Scanning...' : 'Scan LAN'}</span>
+                </button>
+              </div>
+
+              {scannedIps.length > 0 && (
+                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  {scannedIps.map((ip) => (
+                    <button
+                      key={ip}
+                      type="button"
+                      className={`reports-action-btn ${savedLanIp === ip ? 'rawbt' : 'secondary'}`}
+                      onClick={() => handleSaveLanIp(ip)}
+                    >
+                      <span>Select {ip}:9100</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+                <input
+                  type="text"
+                  className="pos-note-input"
+                  style={{ flex: 1, margin: 0 }}
+                  placeholder="Printer IP (e.g. 192.168.1.87 or 192.168.192.168)"
+                  value={lanIpInput}
+                  onChange={(e) => setLanIpInput(e.target.value)}
+                  id="pos-epson-lan-ip-input"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleSaveLanIp()}
+                  disabled={bridgeChecking}
+                  className="reports-action-btn bluetooth"
+                  id="pos-save-lan-ip-btn"
+                >
+                  <span>Save IP</span>
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.76rem', fontWeight: 600, opacity: 0.85 }}>Printer Logo Format:</span>
+                <div style={{ display: 'flex', gap: '0.35rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeLanRasterMode('gs-l')}
+                    className={`reports-action-btn ${lanRasterMode === 'gs-l' ? 'rawbt' : 'secondary'}`}
+                    style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
+                    id="pos-raster-epson-btn"
+                  >
+                    <span>EPSON (TM)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeLanRasterMode('gs-v-0')}
+                    className={`reports-action-btn ${lanRasterMode === 'gs-v-0' ? 'rawbt' : 'secondary'}`}
+                    style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
+                    id="pos-raster-pos80-btn"
+                  >
+                    <span>Standard (POS-80)</span>
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={handleCheckEpsonBridge}
+                  disabled={bridgeChecking}
+                  className="reports-action-btn secondary"
+                  style={{ flex: 1, justifyContent: 'center' }}
+                  id="pos-check-epson-bridge-btn"
+                >
+                  {bridgeChecking ? <Loader2 size={14} className="spin-slow" /> : <RefreshCw size={14} />}
+                  <span>Check Helper</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleTestEpsonPrint}
+                  disabled={bridgeChecking || (!bridgePrinterName && !savedLanIp)}
+                  className="reports-action-btn rawbt"
+                  style={{ flex: 1, justifyContent: 'center' }}
+                  id="pos-test-epson-btn"
+                >
+                  <Printer size={14} />
+                  <span>Test EPSON Print</span>
+                </button>
+              </div>
+
+              {(bridgePrinterName || savedLanIp) && (
+                <div className="receipt-status-banner success">
+                  <span>
+                    Active Counter Target: <strong>{savedLanIp ? `LAN ${savedLanIp}:9100` : bridgePrinterName}</strong> ({paperWidth})
+                  </span>
+                </div>
+              )}
+
+              {bridgeCheckMsg && (
+                <div className="receipt-status-banner info">
+                  <span>{bridgeCheckMsg}</span>
                 </div>
               )}
             </div>

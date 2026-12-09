@@ -1,4 +1,6 @@
 const fs = require('node:fs');
+const os = require('node:os');
+const net = require('node:net');
 const path = require('node:path');
 const { app, BrowserWindow, Menu, shell, ipcMain } = require('electron');
 
@@ -318,7 +320,11 @@ function createWindow() {
   ses.setDevicePermissionHandler((details) => {
     try {
       const host = new URL(details.origin || '').hostname;
-      return ALLOWED_HOSTS.has(host) && (details.deviceType === 'serial' || details.deviceType === 'bluetooth');
+      return ALLOWED_HOSTS.has(host) && (
+        details.deviceType === 'serial' ||
+        details.deviceType === 'bluetooth' ||
+        details.deviceType === 'usb'
+      );
     } catch {
       return false;
     }
@@ -364,7 +370,7 @@ function createWindow() {
       return;
     }
     const matchingPrinter = deviceList.find((d) =>
-      /seznik|veer|pos|printer|mpt|rongta/i.test(d.deviceName || '')
+      /seznik|veer|pos|printer|mpt|rongta|epson|tm-/i.test(d.deviceName || '')
     );
     if (matchingPrinter) {
       bleSelectionHandled = true;
@@ -435,6 +441,99 @@ function createWindow() {
   });
 }
 
+function testTcp9100(ip, timeoutMs = 600) {
+  const cleanIp = String(ip || '').trim();
+  if (!cleanIp) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const socket = new net.Socket();
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false));
+    socket.once('error', () => finish(false));
+    socket.connect(9100, cleanIp);
+  });
+}
+
+async function scanLanPort9100Printers() {
+  const prefixes = new Set(['192.168.192']);
+  try {
+    const interfaces = os.networkInterfaces();
+    Object.values(interfaces).forEach((addrs) => {
+      (addrs || []).forEach((info) => {
+        if (!info || info.internal || info.family !== 'IPv4') return;
+        const parts = String(info.address || '').split('.');
+        if (parts.length === 4 && parts[0] !== '169') {
+          prefixes.add(`${parts[0]}.${parts[1]}.${parts[2]}`);
+        }
+      });
+    });
+  } catch {
+    // ignore interface enumeration error
+  }
+
+  const found = [];
+  for (const pfx of prefixes) {
+    const hosts = pfx === '192.168.192' ? [168] : Array.from({ length: 254 }, (_, i) => i + 1);
+    const results = await Promise.all(
+      hosts.map(async (host) => {
+        const ip = `${pfx}.${host}`;
+        return (await testTcp9100(ip, 500)) ? ip : null;
+      })
+    );
+    results.forEach((ip) => {
+      if (ip && !found.includes(ip)) found.push(ip);
+    });
+  }
+  return found;
+}
+
+function sendRawEscPosToIp(ip, buffer, timeoutMs = 8000) {
+  const cleanIp = String(ip || '').trim();
+  if (!cleanIp) {
+    return Promise.reject(new Error('LAN printer IP is empty.'));
+  }
+  return new Promise((resolve, reject) => {
+    const socket = new net.Socket();
+    let settled = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      reject(err instanceof Error ? err : new Error(String(err || 'LAN printer error')));
+    };
+
+    socket.setNoDelay(true);
+    socket.setTimeout(timeoutMs);
+    socket.once('timeout', () => fail(new Error(`Timed out connecting to LAN printer ${cleanIp}:9100.`)));
+    socket.once('error', (err) => fail(new Error(`LAN printer ${cleanIp}:9100 error: ${err?.message || 'Connection failed'}`)));
+    socket.connect(9100, cleanIp, () => {
+      socket.write(buffer, (writeErr) => {
+        if (writeErr) {
+          fail(writeErr);
+          return;
+        }
+        // Graceful half-close + drain so EPSON TM-m30III finishes buffering raster graphics before teardown
+        socket.end(() => {
+          setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              socket.destroy();
+              resolve({ ok: true, ip: cleanIp });
+            }
+          }, 350);
+        });
+      });
+    });
+  });
+}
+
 let windowsPrintMutex = Promise.resolve();
 
 function registerPrinterIpc() {
@@ -448,6 +547,29 @@ function registerPrinterIpc() {
       isDefault: Boolean(p.isDefault),
       status: p.status ?? 0
     }));
+  });
+
+  ipcMain.handle('printer:scan-lan', async () => {
+    return scanLanPort9100Printers();
+  });
+
+  ipcMain.handle('printer:test-ip', async (_event, ip) => {
+    return testTcp9100(ip, 1200);
+  });
+
+  ipcMain.handle('printer:print-raw-ip', async (_event, payload = {}) => {
+    const runRawJob = async () => {
+      const ip = String(payload.ip || '').trim();
+      const base64 = String(payload.escposBase64 || '');
+      if (!ip) throw new Error('Printer IP is required.');
+      if (!base64) throw new Error('Receipt ESC/POS data is empty.');
+      const buffer = Buffer.from(base64, 'base64');
+      return sendRawEscPosToIp(ip, buffer);
+    };
+
+    const next = windowsPrintMutex.then(runRawJob, runRawJob);
+    windowsPrintMutex = next.catch(() => {});
+    return next;
   });
 
   ipcMain.handle('printer:print-html', async (_event, payload = {}) => {

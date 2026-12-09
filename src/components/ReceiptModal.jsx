@@ -1,14 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Bluetooth, CheckCircle2, AlertCircle, Loader2, Banknote, Smartphone } from 'lucide-react';
+import { X, Bluetooth, CheckCircle2, AlertCircle, Loader2, Banknote, Smartphone, Printer } from 'lucide-react';
 import {
   printViaWebSerial,
   printViaWebBluetooth,
   printViaWindowsUsb,
+  printViaWebUsb,
+  printViaSystemDialog,
+  checkWindowsBridgeHealth,
+  printViaWindowsBridge,
+  getSavedEpsonLanIp,
   isPersistentBleConnected,
+  isPersistentUsbConnected,
   isWindowsDesktopApp,
+  getSavedWindowsPrinter,
   getTransparentPrintLogoDataUrl,
-  getReceiptTotalsSummary
+  getReceiptTotalsSummary,
+  getOrderSourceReceiptMeta
 } from '../services/thermalPrinterService';
 import { updateOrderPaymentMethod } from '../services/orderService';
 
@@ -72,6 +80,7 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
   const orderWithPayment = activePayment
     ? { ...order, paymentMethod: activePayment }
     : order;
+  const sourceMeta = getOrderSourceReceiptMeta(orderWithPayment);
 
   const handleSelectPayment = (method) => {
     setPaymentOverride({ orderId: order.id, method });
@@ -88,14 +97,21 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
 
     try {
       const winApp = isWindowsDesktopApp();
-      let resultMsg = 'Receipt printed to Seznik Veer!';
-      // Inside Windows Desktop App (without persistent BLE), print directly via Windows USB Spooler (Helett H80I Auto-Cut)
-      if (winApp && !isPersistentBleConnected()) {
+      const scope = sourceMeta.isDelivery ? 'delivery' : 'counter';
+      let resultMsg = 'Receipt printed!';
+      if (winApp && !isPersistentBleConnected() && (scope === 'counter' || getSavedWindowsPrinter(restaurant?.id, 'delivery'))) {
         const winResult = await printViaWindowsUsb(orderWithPayment, restaurant, (status) => {
           setBtStatus(status);
         });
         if (typeof winResult === 'string') {
           resultMsg = winResult;
+        }
+      } else if (isPersistentUsbConnected(scope) && !isPersistentBleConnected()) {
+        const usbResult = await printViaWebUsb(orderWithPayment, restaurant, (status) => {
+          setBtStatus(status);
+        });
+        if (typeof usbResult === 'string') {
+          resultMsg = usbResult;
         }
       } else if (!isPersistentBleConnected() && !isAndroid && navigator.serial) {
         // Use Web Bluetooth on Android or whenever Auto-Print BLE is connected; reserve Web Serial for Desktop
@@ -124,6 +140,40 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
       } else {
         setBtError(err.message || 'Could not connect to Seznik Veer.');
       }
+    } finally {
+      setIsPrintingBt(false);
+    }
+  };
+
+  const handleSystemPrint = async () => {
+    setBtError(null);
+    setBtSuccess(false);
+    setIsPrintingBt(true);
+    try {
+      let msg;
+      if (!sourceMeta.isDelivery) {
+        const bridge = await checkWindowsBridgeHealth(350);
+        const savedLanIp = getSavedEpsonLanIp(restaurant?.id);
+        if (bridge?.ok && (bridge?.printer || savedLanIp)) {
+          msg = await printViaWindowsBridge(orderWithPayment, restaurant, (status) => {
+            setBtStatus(status);
+          }, bridge.printer, savedLanIp);
+        }
+      }
+      if (!msg) {
+        msg = await printViaSystemDialog(orderWithPayment, restaurant, (status) => {
+          setBtStatus(status);
+        });
+      }
+      setBtSuccess(true);
+      setBtStatus(msg);
+      setTimeout(() => {
+        setBtStatus(null);
+        setBtSuccess(false);
+      }, 4500);
+    } catch (err) {
+      setBtStatus(null);
+      setBtError(err?.message || 'Could not open system print dialog.');
     } finally {
       setIsPrintingBt(false);
     }
@@ -197,43 +247,66 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
           </div>
           <div>
             <span>Billing Type</span>
-            <strong>
-              {order.orderType === 'hd'
-                ? 'COC HD • HOTEL ORDER'
-                : order.orderSource === 'cafe-pos'
-                ? 'CAFE COUNTER BILL'
-                : 'TABLE / QR ORDER'}
+            <strong
+              style={sourceMeta.isDelivery ? {
+                color: sourceMeta.platform === 'swiggy' ? '#C2410C' : '#B91C1C',
+                fontWeight: 900
+              } : undefined}
+            >
+              {sourceMeta.modalBillingType}
             </strong>
           </div>
+          {sourceMeta.platformIdLabel && (
+            <div>
+              <span>Platform Order</span>
+              <strong>{sourceMeta.platformIdLabel.replace(/^[^:]+:\s*/, '')}</strong>
+            </div>
+          )}
           <div>
             <span>Payment Status</span>
-            <strong style={{ color: activePayment === 'cash' ? '#15803D' : activePayment === 'upi' ? '#1D4ED8' : '#B45309' }}>
-              {activePayment === 'cash' ? 'CASH (OFFLINE)' : activePayment === 'upi' ? 'UPI (ONLINE)' : 'UNMARKED'}
+            <strong style={{
+              color: sourceMeta.isDelivery
+                ? (sourceMeta.platform === 'swiggy' ? '#C2410C' : '#B91C1C')
+                : activePayment === 'cash'
+                ? '#15803D'
+                : activePayment === 'upi'
+                ? '#1D4ED8'
+                : '#B45309'
+            }}>
+              {sourceMeta.isDelivery
+                ? sourceMeta.paymentLabel
+                : activePayment === 'cash'
+                ? 'CASH (OFFLINE)'
+                : activePayment === 'upi'
+                ? 'UPI (ONLINE)'
+                : 'UNMARKED'}
             </strong>
           </div>
-          <div className="receipt-payment-selector no-print" style={{ gridColumn: '1 / -1' }}>
-            <span>Mark / Update Payment Mode</span>
-            <div className="ticket-payment-btns" style={{ marginTop: '0.35rem' }}>
-              <button
-                type="button"
-                onClick={() => handleSelectPayment('cash')}
-                className={`ticket-pay-btn cash ${activePayment === 'cash' ? 'active' : ''}`}
-                id="receipt-mark-cash-btn"
-              >
-                <Banknote size={13} />
-                <span>Cash</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectPayment('upi')}
-                className={`ticket-pay-btn upi ${activePayment === 'upi' ? 'active' : ''}`}
-                id="receipt-mark-upi-btn"
-              >
-                <Smartphone size={13} />
-                <span>UPI</span>
-              </button>
+          {!sourceMeta.isDelivery && (
+            <div className="receipt-payment-selector no-print" style={{ gridColumn: '1 / -1' }}>
+              <span>Mark / Update Payment Mode</span>
+              <div className="ticket-payment-btns" style={{ marginTop: '0.35rem' }}>
+                <button
+                  type="button"
+                  onClick={() => handleSelectPayment('cash')}
+                  className={`ticket-pay-btn cash ${activePayment === 'cash' ? 'active' : ''}`}
+                  id="receipt-mark-cash-btn"
+                >
+                  <Banknote size={13} />
+                  <span>Cash</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectPayment('upi')}
+                  className={`ticket-pay-btn upi ${activePayment === 'upi' ? 'active' : ''}`}
+                  id="receipt-mark-upi-btn"
+                >
+                  <Smartphone size={13} />
+                  <span>UPI</span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Itemized Table */}
@@ -307,23 +380,53 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
 
         {/* Actions Footer */}
         <div className="receipt-actions-footer no-print">
-          {/* Direct Thermal Print: Windows USB (Helett 80mm / POS-80), Web Serial, or Bluetooth */}
+          {/* System / OS Thermal Print (Counter uses EPSON; Delivery shows separate Delivery Print) */}
+          <button
+            type="button"
+            onClick={handleSystemPrint}
+            disabled={isPrintingBt}
+            className="reports-action-btn rawbt"
+            style={{ flex: 1, justifyContent: 'center' }}
+            id="system-print-receipt-btn"
+            title={
+              sourceMeta.isDelivery
+                ? 'Print slip to your separate Swiggy / Zomato printer'
+                : 'Print receipt to your Counter printer (EPSON)'
+            }
+          >
+            <Printer size={14} />
+            <span>{sourceMeta.isDelivery ? 'Delivery Print' : 'EPSON / Print'}</span>
+          </button>
+
+          {/* Direct Thermal Print: Scoped separately for Counter EPSON vs Swiggy/Zomato printer */}
           <button 
             onClick={handleBluetoothPrint}
             disabled={isPrintingBt}
             className="reports-action-btn bluetooth"
             style={{ flex: 1, justifyContent: 'center' }}
             id="bluetooth-print-receipt-btn"
-            title={isWindowsDesktopApp() ? 'Print directly via Windows USB Printer (Helett H80I) or Bluetooth' : 'Print directly to Seznik Veer via Bluetooth'}
+            title={
+              sourceMeta.isDelivery
+                ? 'Print directly via assigned Swiggy / Zomato USB, LAN, or BLE printer'
+                : isWindowsDesktopApp()
+                ? 'Print directly via Counter Windows Printer (EPSON / Helett H80I) or Bluetooth'
+                : 'Print via Counter USB / Bluetooth / Serial'
+            }
           >
             {isPrintingBt ? <Loader2 size={14} className="spin-slow" /> : <Bluetooth size={14} />}
-            <span>{isPrintingBt ? 'Printing...' : isWindowsDesktopApp() ? 'USB / Thermal Print' : 'Bluetooth Print'}</span>
+            <span>
+              {isPrintingBt
+                ? 'Printing...'
+                : isWindowsDesktopApp() && (!sourceMeta.isDelivery || getSavedWindowsPrinter(restaurant?.id, 'delivery'))
+                ? 'USB / Thermal'
+                : 'BT / Serial'}
+            </span>
           </button>
 
           <button 
             onClick={onClose}
             className="reports-action-btn secondary"
-            style={{ flex: 0.6, justifyContent: 'center' }}
+            style={{ flex: 0.55, justifyContent: 'center' }}
             id="close-receipt-btn"
           >
             <span>Close</span>

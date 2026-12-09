@@ -4,7 +4,72 @@
  */
 
 const PAPER_WIDTH_STORAGE_PREFIX = 'coc_printer_paper_width_v1_';
+const DELIVERY_PAPER_WIDTH_PREFIX = 'coc_delivery_paper_width_v1_';
 const WIN_PRINTER_STORAGE_PREFIX = 'coc_win_usb_printer_v1_';
+const WIN_DELIVERY_PRINTER_PREFIX = 'coc_win_delivery_printer_v1_';
+const WIN_EPSON_LAN_IP_PREFIX = 'coc_win_epson_lan_ip_v1_';
+const WIN_EPSON_RASTER_MODE_PREFIX = 'coc_win_epson_raster_v1_';
+
+export function normalizeLanIpInput(rawIp) {
+  const stripped = String(rawIp || '')
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .split('/')[0]
+    .split(':')[0]
+    .trim();
+  if (!stripped) return '';
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(stripped)) return '';
+  if (stripped === '127.0.0.1' || stripped === '0.0.0.0') return '';
+  return stripped;
+}
+
+export function getSavedEpsonLanIp(outletId) {
+  if (typeof window === 'undefined') return '';
+  try {
+    const raw = localStorage.getItem(`${WIN_EPSON_LAN_IP_PREFIX}${outletId || 'default'}`) || '';
+    return normalizeLanIpInput(raw);
+  } catch {
+    return '';
+  }
+}
+
+export function setSavedEpsonLanIp(outletId, ip) {
+  if (typeof window === 'undefined') return '';
+  const clean = normalizeLanIpInput(ip);
+  try {
+    const key = `${WIN_EPSON_LAN_IP_PREFIX}${outletId || 'default'}`;
+    if (clean) {
+      localStorage.setItem(key, clean);
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage error
+  }
+  return clean;
+}
+
+export function getLanRasterMode(outletId) {
+  if (typeof window === 'undefined') return 'gs-l';
+  try {
+    const raw = localStorage.getItem(`${WIN_EPSON_RASTER_MODE_PREFIX}${outletId || 'default'}`);
+    return raw === 'gs-v-0' ? 'gs-v-0' : 'gs-l';
+  } catch {
+    return 'gs-l';
+  }
+}
+
+export function setLanRasterMode(outletId, mode) {
+  const normalized = mode === 'gs-v-0' ? 'gs-v-0' : 'gs-l';
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(`${WIN_EPSON_RASTER_MODE_PREFIX}${outletId || 'default'}`, normalized);
+    } catch {
+      // Ignore storage error
+    }
+  }
+  return normalized;
+}
 
 export function isWindowsDesktopApp() {
   return typeof window !== 'undefined' && Boolean(
@@ -13,11 +78,27 @@ export function isWindowsDesktopApp() {
   );
 }
 
-export function getPrinterPaperWidth(outletId) {
-  const defaultWidth = isWindowsDesktopApp() ? '80mm' : '58mm';
+export function getOrderPrinterScope(order) {
+  const source = String(order?.orderSource || order?.platform || '').trim().toLowerCase();
+  if (source === 'swiggy' || source === 'zomato' || order?.orderType === 'delivery') {
+    return 'delivery';
+  }
+  return 'counter';
+}
+
+function getScopedStorageKey(basePrefix, deliveryPrefix, outletId, scope = 'counter') {
+  const prefix = scope === 'delivery' ? deliveryPrefix : basePrefix;
+  return `${prefix}${outletId || 'default'}`;
+}
+
+export function getPrinterPaperWidth(outletId, scope = 'counter') {
+  const hasCounterLan = scope === 'counter' && Boolean(getSavedEpsonLanIp(outletId));
+  const defaultWidth = isWindowsDesktopApp() || hasCounterLan || isPersistentUsbConnected(scope) ? '80mm' : '58mm';
   if (typeof window === 'undefined') return defaultWidth;
   try {
-    const raw = localStorage.getItem(`${PAPER_WIDTH_STORAGE_PREFIX}${outletId || 'default'}`);
+    const raw = localStorage.getItem(
+      getScopedStorageKey(PAPER_WIDTH_STORAGE_PREFIX, DELIVERY_PAPER_WIDTH_PREFIX, outletId, scope)
+    );
     if (raw === '80mm' || raw === '58mm') return raw;
   } catch {
     // ignore storage read errors
@@ -25,11 +106,14 @@ export function getPrinterPaperWidth(outletId) {
   return defaultWidth;
 }
 
-export function setPrinterPaperWidth(outletId, width) {
+export function setPrinterPaperWidth(outletId, width, scope = 'counter') {
   const normalized = width === '80mm' ? '80mm' : '58mm';
   if (typeof window !== 'undefined') {
     try {
-      localStorage.setItem(`${PAPER_WIDTH_STORAGE_PREFIX}${outletId || 'default'}`, normalized);
+      localStorage.setItem(
+        getScopedStorageKey(PAPER_WIDTH_STORAGE_PREFIX, DELIVERY_PAPER_WIDTH_PREFIX, outletId, scope),
+        normalized
+      );
     } catch {
       // ignore storage write errors
     }
@@ -37,19 +121,21 @@ export function setPrinterPaperWidth(outletId, width) {
   return normalized;
 }
 
-export function getSavedWindowsPrinter(outletId) {
+export function getSavedWindowsPrinter(outletId, scope = 'counter') {
   if (typeof window === 'undefined') return '';
   try {
-    return localStorage.getItem(`${WIN_PRINTER_STORAGE_PREFIX}${outletId || 'default'}`) || '';
+    return localStorage.getItem(
+      getScopedStorageKey(WIN_PRINTER_STORAGE_PREFIX, WIN_DELIVERY_PRINTER_PREFIX, outletId, scope)
+    ) || '';
   } catch {
     return '';
   }
 }
 
-export function setSavedWindowsPrinter(outletId, printerName) {
+export function setSavedWindowsPrinter(outletId, printerName, scope = 'counter') {
   if (typeof window === 'undefined') return;
   try {
-    const key = `${WIN_PRINTER_STORAGE_PREFIX}${outletId || 'default'}`;
+    const key = getScopedStorageKey(WIN_PRINTER_STORAGE_PREFIX, WIN_DELIVERY_PRINTER_PREFIX, outletId, scope);
     if (printerName) {
       localStorage.setItem(key, String(printerName));
     } else {
@@ -234,6 +320,49 @@ function getThermalHeaderMeta(restaurant, lineWidth = 32) {
   };
 }
 
+export function getOrderSourceReceiptMeta(order) {
+  const source = String(order?.orderSource || order?.platform || '').trim().toLowerCase();
+  const isSwiggy = source === 'swiggy';
+  const isZomato = source === 'zomato';
+  const isDelivery = isSwiggy || isZomato || order?.orderType === 'delivery';
+
+  if (isSwiggy || isZomato) {
+    const label = isSwiggy ? 'SWIGGY ORDER' : 'ZOMATO ORDER';
+    const platformId = String(order?.platformOrderId || '').trim().replace(/^#/, '');
+    return {
+      isDelivery: true,
+      platform: isSwiggy ? 'swiggy' : 'zomato',
+      bannerLabel: label,
+      rightOrderTag: label,
+      modalBillingType: label,
+      paymentLabel: isSwiggy ? 'AGGREGATOR (SWIGGY)' : 'AGGREGATOR (ZOMATO)',
+      platformIdLabel: platformId ? `${isSwiggy ? 'Swiggy ID' : 'Zomato ID'}: #${platformId}` : ''
+    };
+  }
+
+  return {
+    isDelivery,
+    platform: null,
+    bannerLabel: '',
+    rightOrderTag: order?.orderType === 'hd'
+      ? 'COC HD'
+      : order?.orderSource === 'cafe-pos'
+      ? 'Counter POS'
+      : `Table ${order?.tableNo || 'N/A'}`,
+    modalBillingType: order?.orderType === 'hd'
+      ? 'COC HD • HOTEL ORDER'
+      : order?.orderSource === 'cafe-pos'
+      ? 'CAFE COUNTER BILL'
+      : 'TABLE / QR ORDER',
+    paymentLabel: order?.paymentMethod === 'upi'
+      ? 'ONLINE (UPI)'
+      : order?.paymentMethod === 'cash'
+      ? 'CASH'
+      : '',
+    platformIdLabel: ''
+  };
+}
+
 /**
  * Generate human-readable plain text receipt (for RawBT intent or preview)
  */
@@ -262,6 +391,7 @@ export function generatePlainTextReceipt(order, restaurant) {
   const { dateOnly, timeOnly } = formatReceiptDateTime(order.createdAt);
   const { subtotal, discountAmount, discountLabel, finalTotal } = getReceiptTotalsSummary(order);
 
+  const sourceMeta = getOrderSourceReceiptMeta(order);
   const lines = [
     '================================',
     ...titleLines.map(line => centerThermalText(line, 32)),
@@ -269,8 +399,13 @@ export function generatePlainTextReceipt(order, restaurant) {
       compact && text.length > 32 ? text : centerThermalText(text, 32)
     ),
     '================================',
-    formatTwoColumns(`Token: ${order.id}`, order.orderType === 'hd' ? 'COC HD' : `Table ${order.tableNo || 'N/A'}`),
+    ...(sourceMeta.bannerLabel
+      ? [centerThermalText(`*** ${sourceMeta.bannerLabel} ***`, 32), '--------------------------------']
+      : []),
+    formatTwoColumns(`Token: ${order.id}`, sourceMeta.rightOrderTag),
+    ...(sourceMeta.platformIdLabel ? [sourceMeta.platformIdLabel] : []),
     formatTwoColumns(`Date: ${dateOnly}`, timeOnly),
+    ...(sourceMeta.isDelivery ? [formatTwoColumns('Payment Mode:', sourceMeta.paymentLabel)] : []),
     '--------------------------------',
     `${'Item'.padEnd(20)} ${'Qty'.padStart(3)} ${'Total'.padStart(7)}`,
     '--------------------------------',
@@ -452,7 +587,7 @@ function wrapCanvasTextLines(ctx, text, maxWidth) {
   return lines;
 }
 
-async function encodeCanvasToEscPosRaster(canvas) {
+async function encodeCanvasToEscPosRaster(canvas, rasterFormat = 'gs-v-0') {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
   const width = canvas.width;
@@ -476,6 +611,20 @@ async function encodeCanvasToEscPosRaster(canvas) {
     }
   }
 
+  if (rasterFormat === 'gs-l') {
+    // Official Epson TM-series GS ( L (fn=112 store raster + fn=50 print)
+    const paramLen = 10 + rasterData.length;
+    const storeHeader = new Uint8Array([
+      0x1d, 0x28, 0x4c,
+      paramLen & 0xff, (paramLen >> 8) & 0xff,
+      0x30, 0x70, 0x30, 0x01, 0x01, 0x31,
+      width & 0xff, (width >> 8) & 0xff,
+      height & 0xff, (height >> 8) & 0xff
+    ]);
+    const printCmd = new Uint8Array([0x1d, 0x28, 0x4c, 0x02, 0x00, 0x30, 0x32]);
+    return concatUint8Arrays([storeHeader, rasterData, printCmd]);
+  }
+
   const header = new Uint8Array([
     0x1d, 0x76, 0x30, 0x00,
     widthBytes & 0xff, (widthBytes >> 8) & 0xff,
@@ -485,11 +634,11 @@ async function encodeCanvasToEscPosRaster(canvas) {
 }
 
 /**
- * Render full 58mm (384-dot) or 80mm (576-dot) receipt header onto canvas as ESC/POS GS v 0 raster bytes:
+ * Render full 58mm (384-dot) or 80mm (576-dot) receipt header onto canvas as ESC/POS raster bytes:
  * Uses custom pre-designed outlet printer header banner when configured (e.g. Mysuru Express),
  * otherwise renders transparent restaurant logo on the LEFT + Title/Tagline/Address on the RIGHT.
  */
-async function buildThermalHeaderRasterEscPos(restaurant, targetDots = 384) {
+async function buildThermalHeaderRasterEscPos(restaurant, targetDots = 384, rasterFormat = 'gs-v-0') {
   if (typeof document === 'undefined') return null;
 
   const width = targetDots >= 500 ? 576 : 384;
@@ -499,7 +648,7 @@ async function buildThermalHeaderRasterEscPos(restaurant, targetDots = 384) {
   ).trim();
 
   if (customBannerSrc) {
-    const bannerKey = `banner::${width}::${customBannerSrc}`;
+    const bannerKey = `banner::${width}::${rasterFormat}::${customBannerSrc}`;
     if (headerRasterCache.has(bannerKey)) {
       return headerRasterCache.get(bannerKey);
     }
@@ -517,7 +666,7 @@ async function buildThermalHeaderRasterEscPos(restaurant, targetDots = 384) {
           ctx.fillStyle = '#FFFFFF';
           ctx.fillRect(0, 0, width, height);
           ctx.drawImage(bannerImg, 0, 0, width, height);
-          const cmd = await encodeCanvasToEscPosRaster(canvas);
+          const cmd = await encodeCanvasToEscPosRaster(canvas, rasterFormat);
           if (cmd) {
             headerRasterCache.set(bannerKey, cmd);
             return cmd;
@@ -533,7 +682,7 @@ async function buildThermalHeaderRasterEscPos(restaurant, targetDots = 384) {
   if (!logoSrc) return null;
 
   const { displayName, detailEntries } = getThermalHeaderMeta(restaurant, width >= 500 ? 48 : 32);
-  const cacheKey = `${logoSrc}::${width}::${displayName}::${detailEntries.map(d => d.text).join('|')}`;
+  const cacheKey = `${logoSrc}::${width}::${rasterFormat}::${displayName}::${detailEntries.map(d => d.text).join('|')}`;
   if (headerRasterCache.has(cacheKey)) {
     return headerRasterCache.get(cacheKey);
   }
@@ -613,7 +762,7 @@ async function buildThermalHeaderRasterEscPos(restaurant, targetDots = 384) {
       });
     }
 
-    const cmd = await encodeCanvasToEscPosRaster(canvas);
+    const cmd = await encodeCanvasToEscPosRaster(canvas, rasterFormat);
     if (!cmd) return null;
     headerRasterCache.set(cacheKey, cmd);
     return cmd;
@@ -671,16 +820,24 @@ export function buildEscPosBuffer(order, restaurant, headerRasterBytes = null, p
 
   // ESC a 0 : Left align
   parts.push(new Uint8Array([0x1b, 0x61, 0x00]));
-  const rightOrderTag = order.orderType === 'hd'
-    ? 'COC HD'
-    : order.orderSource === 'cafe-pos'
-    ? 'Counter POS'
-    : `Table ${order.tableNo || 'N/A'}`;
-  parts.push(encoder.encode(`${formatTwoColumns(`Token: ${order.id}`, rightOrderTag, cols)}\r\n`));
+  const sourceMeta = getOrderSourceReceiptMeta(order);
+  if (sourceMeta.bannerLabel) {
+    parts.push(new Uint8Array([0x1b, 0x61, 0x01])); // Center
+    parts.push(new Uint8Array([0x1b, 0x45, 0x01])); // Bold ON
+    parts.push(new Uint8Array([0x1d, 0x21, 0x01])); // Double Height
+    parts.push(encoder.encode(`${sourceMeta.bannerLabel}\r\n`));
+    parts.push(new Uint8Array([0x1d, 0x21, 0x00])); // Normal
+    parts.push(new Uint8Array([0x1b, 0x45, 0x00])); // Bold OFF
+    parts.push(new Uint8Array([0x1b, 0x61, 0x00])); // Back to Left
+    parts.push(encoder.encode(`${sepDash}\r\n`));
+  }
+  parts.push(encoder.encode(`${formatTwoColumns(`Token: ${order.id}`, sourceMeta.rightOrderTag, cols)}\r\n`));
+  if (sourceMeta.platformIdLabel) {
+    parts.push(encoder.encode(`${sourceMeta.platformIdLabel}\r\n`));
+  }
   parts.push(encoder.encode(`${formatTwoColumns(`Date: ${dateOnly}`, timeOnly, cols)}\r\n`));
-  if (order.paymentMethod === 'cash' || order.paymentMethod === 'upi') {
-    const payLabel = order.paymentMethod === 'upi' ? 'ONLINE (UPI)' : 'CASH';
-    parts.push(encoder.encode(`${formatTwoColumns('Payment Mode:', payLabel, cols)}\r\n`));
+  if (sourceMeta.paymentLabel) {
+    parts.push(encoder.encode(`${formatTwoColumns('Payment Mode:', sourceMeta.paymentLabel, cols)}\r\n`));
   }
   parts.push(encoder.encode(`${sepDash}\r\n`));
 
@@ -1053,10 +1210,12 @@ async function sendBufferViaWebSerial(buffer, onStatusUpdate = () => {}, forceSe
   });
 }
 
-export async function buildEscPosBufferWithLogo(order, restaurant) {
-  const paperWidth = getPrinterPaperWidth(restaurant?.id);
+export async function buildEscPosBufferWithLogo(order, restaurant, options = {}) {
+  const scope = getOrderPrinterScope(order);
+  const paperWidth = getPrinterPaperWidth(restaurant?.id, scope);
   const targetDots = paperWidth === '80mm' ? 576 : 384;
-  const headerRasterBytes = await buildThermalHeaderRasterEscPos(restaurant, targetDots);
+  const rasterFormat = options?.rasterFormat === 'gs-l' ? 'gs-l' : 'gs-v-0';
+  const headerRasterBytes = await buildThermalHeaderRasterEscPos(restaurant, targetDots, rasterFormat);
   return buildEscPosBuffer(order, restaurant, headerRasterBytes, paperWidth);
 }
 
@@ -1114,16 +1273,9 @@ export async function buildWindowsThermalReceiptHtml(order, restaurant, paperWid
   const fallbackLogoRaw = !resolvedBannerUrl ? String(restaurant?.logo || restaurant?.logoWhite || '').trim() : '';
   const resolvedLogoUrl = fallbackLogoRaw ? await getTransparentPrintLogoDataUrl(fallbackLogoRaw) : '';
 
-  const rightOrderTag = order.orderType === 'hd'
-    ? 'COC HD'
-    : order.orderSource === 'cafe-pos'
-    ? 'Counter POS'
-    : `Table ${order.tableNo || 'N/A'}`;
-  const payLabel = order.paymentMethod === 'upi'
-    ? 'ONLINE (UPI)'
-    : order.paymentMethod === 'cash'
-    ? 'CASH'
-    : '';
+  const sourceMeta = getOrderSourceReceiptMeta(order);
+  const rightOrderTag = sourceMeta.rightOrderTag;
+  const payLabel = sourceMeta.paymentLabel;
 
   const headerHtml = resolvedBannerUrl
     ? `<div class="banner-wrap"><img src="${escapeReceiptHtml(resolvedBannerUrl)}" alt="${escapeReceiptHtml(restaurant?.name || 'Receipt Header')}" /></div>`
@@ -1194,7 +1346,9 @@ export async function buildWindowsThermalReceiptHtml(order, restaurant, paperWid
   <div class="slip">
     ${headerHtml}
     <div class="sep-eq"></div>
+    ${sourceMeta.bannerLabel ? `<div style="text-align:center;font-weight:900;font-size:${is80 ? '15px' : '13px'};letter-spacing:0.06em;padding:2px 0;">${escapeReceiptHtml(sourceMeta.bannerLabel)}</div><div class="sep-dash"></div>` : ''}
     <div class="meta-row"><span>Token: ${escapeReceiptHtml(order.id)}</span><span>${escapeReceiptHtml(rightOrderTag)}</span></div>
+    ${sourceMeta.platformIdLabel ? `<div class="meta-row"><span>Platform Order:</span><span>${escapeReceiptHtml(sourceMeta.platformIdLabel.replace(/^[^:]+:\s*/, ''))}</span></div>` : ''}
     <div class="meta-row"><span>Date: ${escapeReceiptHtml(dateOnly)}</span><span>${escapeReceiptHtml(timeOnly)}</span></div>
     ${payLabel ? `<div class="meta-row"><span>Payment Mode:</span><span>${escapeReceiptHtml(payLabel)}</span></div>` : ''}
     <div class="sep-dash"></div>
@@ -1230,28 +1384,79 @@ export async function buildWindowsThermalReceiptHtml(order, restaurant, paperWid
 </html>`;
 }
 
+export function findBestWindowsThermalPrinter(printers = [], savedName = '') {
+  if (!Array.isArray(printers) || printers.length === 0) return null;
+  if (savedName) {
+    const cleanSaved = String(savedName).trim().toLowerCase();
+    const savedMatch = printers.find(
+      p => String(p.name || '').trim().toLowerCase() === cleanSaved ||
+           String(p.displayName || '').trim().toLowerCase() === cleanSaved
+    );
+    if (savedMatch) return savedMatch;
+  }
+
+  const getLabel = (p) => `${p.name || ''} ${p.displayName || ''} ${p.description || ''}`;
+  const isInkjetSeries = (txt) => /\bepson[\s_-]*l\d{3,4}/i.test(txt);
+  const epsonExact = printers.find(p => /^\s*epson\s*$/i.test(p.name || '') || /^\s*epson\s*$/i.test(p.displayName || ''));
+  if (epsonExact) return epsonExact;
+
+  const thermalPattern = /epson|tm-?[tmup]\d+|helett|h80|pos-?80|pos80|80mm|thermal|xprinter|seznik|receipt/i;
+  return (
+    printers.find(p => {
+      const txt = getLabel(p);
+      return thermalPattern.test(txt) && !isInkjetSeries(txt);
+    }) ||
+    printers.find(p => p.isDefault) ||
+    printers[0]
+  );
+}
+
 export async function printViaWindowsUsb(order, restaurant, onStatusUpdate = () => {}) {
   if (!isWindowsDesktopApp()) {
-    throw new Error('Windows USB Silent Printer is only available inside the Windows desktop app.');
+    throw new Error('Windows Silent Printer is only available inside the Windows desktop app.');
   }
 
-  const paperWidth = getPrinterPaperWidth(restaurant?.id);
+  const scope = getOrderPrinterScope(order);
+  if (
+    scope === 'counter' &&
+    getSavedEpsonLanIp(restaurant?.id) &&
+    typeof window.MyfoodcartWindowsPrinter?.printRawEscPosIp === 'function'
+  ) {
+    return printViaWindowsBridge(order, restaurant, onStatusUpdate, '', getSavedEpsonLanIp(restaurant?.id));
+  }
+
+  const paperWidth = getPrinterPaperWidth(restaurant?.id, scope);
   const paperWidthMm = paperWidth === '80mm' ? 80 : 58;
 
-  onStatusUpdate('Detecting Windows USB thermal printer...');
+  onStatusUpdate(
+    scope === 'delivery'
+      ? 'Connecting to Swiggy / Zomato printer...'
+      : 'Detecting Windows USB / LAN thermal printer...'
+  );
   const printers = await listWindowsThermalPrinters();
   if (!Array.isArray(printers) || printers.length === 0) {
-    throw new Error('No Windows printer found. Install the Helett H80I USB driver on Windows and plug in the printer.');
+    throw new Error('No Windows printer found. Check your printer connection in Windows Printers & Scanners.');
   }
 
-  const savedName = getSavedWindowsPrinter(restaurant?.id);
-  let target = savedName ? printers.find(p => p.name === savedName) : null;
-  if (!target) {
-    const thermalPattern = /helett|h80|pos-?80|pos80|80mm|thermal|xprinter|seznik|receipt/i;
-    target =
-      printers.find(p => thermalPattern.test(`${p.name} ${p.displayName} ${p.description}`)) ||
-      printers.find(p => p.isDefault) ||
-      printers[0];
+  const savedName = getSavedWindowsPrinter(restaurant?.id, scope);
+  let target = null;
+
+  if (scope === 'delivery') {
+    if (!savedName) {
+      throw new Error(
+        "No separate Swiggy / Zomato printer assigned yet. Tap 'Delivery Printer' to select it (Counter EPSON will not be used)."
+      );
+    }
+    const cleanSaved = String(savedName).trim().toLowerCase();
+    target = printers.find(
+      p => String(p.name || '').trim().toLowerCase() === cleanSaved ||
+           String(p.displayName || '').trim().toLowerCase() === cleanSaved
+    );
+    if (!target) {
+      throw new Error(`Assigned Swiggy / Zomato printer "${savedName}" is offline or not found.`);
+    }
+  } else {
+    target = findBestWindowsThermalPrinter(printers, savedName);
   }
 
   const printerLabel = target.displayName || target.name;
@@ -1273,7 +1478,7 @@ export async function printViaWindowsUsb(order, restaurant, onStatusUpdate = () 
  * Print via Web Serial API (Chrome/Edge on Mac, Windows, Linux)
  */
 export async function printViaWebSerial(order, restaurant, onStatusUpdate = () => {}, forceSelect = false) {
-  const buffer = await buildEscPosBufferWithLogo(order, restaurant);
+  const buffer = await buildEscPosBufferWithLogo(order, restaurant, { rasterFormat: 'gs-l' });
   return sendBufferViaWebSerial(buffer, onStatusUpdate, forceSelect);
 }
 
@@ -1525,7 +1730,7 @@ async function sendBufferViaWebBluetooth(buffer, onStatusUpdate = () => {}) {
  * Print directly via Web Bluetooth (Google Chrome / Edge)
  */
 export async function printViaWebBluetooth(order, restaurant, onStatusUpdate = () => {}) {
-  const buffer = await buildEscPosBufferWithLogo(order, restaurant);
+  const buffer = await buildEscPosBufferWithLogo(order, restaurant, { rasterFormat: 'gs-l' });
   return sendBufferViaWebBluetooth(buffer, onStatusUpdate);
 }
 
@@ -1534,19 +1739,54 @@ export async function printViaWebBluetooth(order, restaurant, onStatusUpdate = (
  * (Reuses live persistent BLE, silently reconnects remembered BLE, Desktop Web Serial, or connects persistent BLE once cleanly)
  */
 export async function printOrderAutomatically(order, restaurant, onStatusUpdate = () => {}, options = {}) {
+  const scope = getOrderPrinterScope(order);
+
   if (getAndroidNativePrinterBridge()) {
-    const buffer = await buildEscPosBufferWithLogo(order, restaurant);
+    const buffer = await buildEscPosBufferWithLogo(order, restaurant, { rasterFormat: 'gs-l' });
     return sendBufferViaAndroidBridge(buffer, onStatusUpdate);
   }
   if (isWindowsDesktopApp() && !isPersistentBleConnected() && !options?.forceSelectSerial) {
+    if (scope === 'delivery' && !getSavedWindowsPrinter(restaurant?.id, 'delivery')) {
+      if (isPersistentBleConnected() && typeof navigator !== 'undefined' && navigator.bluetooth) {
+        return printViaWebBluetooth(order, restaurant, onStatusUpdate);
+      }
+      throw new Error(
+        "No separate Swiggy / Zomato printer assigned yet. Tap 'Delivery Printer' or 'BLE KOT' (Counter EPSON stays untouched)."
+      );
+    }
     return printViaWindowsUsb(order, restaurant, onStatusUpdate);
   }
+  if (isPersistentUsbConnected(scope)) {
+    return printViaWebUsb(order, restaurant, onStatusUpdate);
+  }
   const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
-  if (!isPersistentBleConnected() && !isAndroid && typeof navigator !== 'undefined' && navigator.serial) {
+  const hasSerial = typeof navigator !== 'undefined' && Boolean(navigator.serial);
+  const hasBluetooth = typeof navigator !== 'undefined' && Boolean(navigator.bluetooth);
+
+  if (!isPersistentBleConnected() && !isAndroid && scope === 'counter') {
+    const bridge = await checkWindowsBridgeHealth(350);
+    const savedLanIp = getSavedEpsonLanIp(restaurant?.id);
+    if (bridge?.ok && (bridge?.printer || savedLanIp)) {
+      return printViaWindowsBridge(order, restaurant, onStatusUpdate, bridge.printer, savedLanIp);
+    }
+  }
+  if (!isPersistentBleConnected() && !isAndroid && hasSerial && options?.forceSelectSerial) {
+    await printViaWebSerial(order, restaurant, onStatusUpdate, true);
+    return 'Printed via Serial Printer!';
+  }
+  if (!isPersistentBleConnected() && !isAndroid && !hasBluetooth && !hasSerial) {
+    if (scope === 'counter') {
+      return printViaSystemDialog(order, restaurant, onStatusUpdate);
+    }
+    throw new Error(
+      'Swiggy / Zomato uses a separate printer (Counter EPSON is protected). Connect over localhost/HTTPS for BLE or use the Windows App.'
+    );
+  }
+  if (!isPersistentBleConnected() && !isAndroid && hasSerial) {
     await printViaWebSerial(order, restaurant, onStatusUpdate, Boolean(options?.forceSelectSerial));
     return 'Printed via Serial Printer!';
   }
-  if (!isPersistentBleConnected() && typeof navigator !== 'undefined' && navigator.bluetooth) {
+  if (!isPersistentBleConnected() && hasBluetooth) {
     onStatusUpdate('Reconnecting Bluetooth printer...');
     const reconnectedLabel = await reconnectSavedBlePrinter();
     if (reconnectedLabel) {
@@ -1859,7 +2099,7 @@ async function writeBufferToSerial(buffer) {
  * Print full Customer Bill silently using active Auto-Print mode ('rawbt-ws' | 'ble' | 'serial')
  */
 export async function printBillAuto(order, restaurant, mode = 'rawbt-ws') {
-  const buffer = await buildEscPosBufferWithLogo(order, restaurant);
+  const buffer = await buildEscPosBufferWithLogo(order, restaurant, { rasterFormat: 'gs-l' });
   if (mode === 'rawbt-ws') {
     return sendEscPosViaRawBtWebSocket(buffer);
   }
@@ -1870,5 +2110,363 @@ export async function printBillAuto(order, restaurant, mode = 'rawbt-ws') {
     return writeBufferToSerial(buffer);
   }
   throw new Error('Unknown Auto-Print mode');
+}
+
+// ============================================================================
+// EPSON / POS WEBUSb (CHROME MAC / WINDOWS / ANDROID) + OS SYSTEM THERMAL PRINT
+// ============================================================================
+
+const SAVED_USB_PRINTER_KEYS = {
+  counter: 'coc_saved_usb_printer_v1',
+  delivery: 'coc_saved_delivery_usb_printer_v1'
+};
+const EPSON_USB_VENDOR_ID = 0x04b8;
+const usbSlots = {
+  counter: { device: null, label: '' },
+  delivery: { device: null, label: '' }
+};
+
+function getUsbSlot(scope = 'counter') {
+  return scope === 'delivery' ? usbSlots.delivery : usbSlots.counter;
+}
+
+export function isWebUsbSupported() {
+  return typeof navigator !== 'undefined' && Boolean(navigator.usb);
+}
+
+export function isPersistentUsbConnected(scope = 'counter') {
+  const slot = getUsbSlot(scope);
+  return Boolean(slot.device && slot.device.opened);
+}
+
+export function getPersistentUsbLabel(scope = 'counter') {
+  const slot = getUsbSlot(scope);
+  return slot.label || (slot.device?.productName || (scope === 'delivery' ? 'Delivery USB' : 'EPSON Thermal'));
+}
+
+function getSavedUsbMeta(scope = 'counter') {
+  if (typeof window === 'undefined') return null;
+  try {
+    const key = scope === 'delivery' ? SAVED_USB_PRINTER_KEYS.delivery : SAVED_USB_PRINTER_KEYS.counter;
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function findUsbBulkOutEndpoint(device) {
+  const configs = device?.configuration?.interfaces || [];
+  for (const iface of configs) {
+    const alternates = iface.alternates || [];
+    for (const alt of alternates) {
+      const outEp = (alt.endpoints || []).find(ep => ep.direction === 'out' && ep.type === 'bulk');
+      if (outEp) {
+        return {
+          interfaceNumber: iface.interfaceNumber,
+          alternateSetting: alt.alternateSetting,
+          endpointNumber: outEp.endpointNumber
+        };
+      }
+    }
+  }
+  return null;
+}
+
+async function openUsbPrinterDevice(device, scope = 'counter') {
+  if (!device) throw new Error('No USB printer device selected.');
+  if (!device.opened) {
+    await device.open();
+  }
+  if (!device.configuration && Array.isArray(device.configurations) && device.configurations.length > 0) {
+    await device.selectConfiguration(device.configurations[0].configurationValue);
+  }
+  const ep = findUsbBulkOutEndpoint(device);
+  if (!ep) {
+    throw new Error('No USB bulk OUT endpoint found on this printer.');
+  }
+  await device.claimInterface(ep.interfaceNumber);
+  if (ep.alternateSetting) {
+    await device.selectAlternateInterface(ep.interfaceNumber, ep.alternateSetting);
+  }
+  const slot = getUsbSlot(scope);
+  slot.device = device;
+  slot.label =
+    device.productName ||
+    device.manufacturerName ||
+    (device.vendorId === EPSON_USB_VENDOR_ID ? 'EPSON Thermal' : 'USB Thermal');
+
+  if (typeof window !== 'undefined') {
+    try {
+      const key = scope === 'delivery' ? SAVED_USB_PRINTER_KEYS.delivery : SAVED_USB_PRINTER_KEYS.counter;
+      localStorage.setItem(key, JSON.stringify({
+        vendorId: device.vendorId,
+        productId: device.productId,
+        serialNumber: device.serialNumber || '',
+        label: slot.label
+      }));
+    } catch {
+      // Ignore storage error
+    }
+  }
+
+  return { device, ep, label: slot.label };
+}
+
+export async function connectPersistentUsbPrinter(scope = 'counter') {
+  if (!isWebUsbSupported()) {
+    throw new Error('WebUSB is not supported in this browser. Use Chrome/Edge or the Windows Desktop App.');
+  }
+  const device = await navigator.usb.requestDevice({
+    filters: [
+      { vendorId: EPSON_USB_VENDOR_ID }, // EPSON TM-series thermal printers
+      { classCode: 7 } // Generic USB Printer Class
+    ]
+  });
+  const { label } = await openUsbPrinterDevice(device, scope);
+  return label;
+}
+
+export async function reconnectSavedUsbPrinter(scope = 'counter') {
+  if (!isWebUsbSupported() || typeof navigator.usb.getDevices !== 'function') return '';
+  if (isPersistentUsbConnected(scope)) return getPersistentUsbLabel(scope);
+  const saved = getSavedUsbMeta(scope);
+  if (scope === 'delivery' && !saved) return '';
+  const devices = await navigator.usb.getDevices();
+  if (!Array.isArray(devices) || devices.length === 0) return '';
+
+  const match =
+    devices.find(d => saved && d.vendorId === saved.vendorId && d.productId === saved.productId) ||
+    (scope === 'counter' ? (devices.find(d => d.vendorId === EPSON_USB_VENDOR_ID) || devices[0]) : null);
+  if (!match) return '';
+
+  try {
+    const { label } = await openUsbPrinterDevice(match, scope);
+    return label;
+  } catch {
+    return '';
+  }
+}
+
+export function disconnectPersistentUsbPrinter(scope = 'counter') {
+  const slot = getUsbSlot(scope);
+  if (slot.device) {
+    try {
+      slot.device.close().catch(() => {});
+    } catch {
+      // Ignore close error
+    }
+  }
+  slot.device = null;
+  slot.label = '';
+  if (typeof window !== 'undefined') {
+    try {
+      const key = scope === 'delivery' ? SAVED_USB_PRINTER_KEYS.delivery : SAVED_USB_PRINTER_KEYS.counter;
+      localStorage.removeItem(key);
+    } catch {
+      // Ignore storage error
+    }
+  }
+}
+
+export async function printViaWebUsb(order, restaurant, onStatusUpdate = () => {}) {
+  if (!isWebUsbSupported()) {
+    throw new Error('WebUSB is not supported on this browser.');
+  }
+
+  const scope = getOrderPrinterScope(order);
+  const slot = getUsbSlot(scope);
+  let device = slot.device;
+  if (!device || !device.opened) {
+    const reconnected = await reconnectSavedUsbPrinter(scope);
+    if (reconnected && slot.device) {
+      device = slot.device;
+    } else {
+      onStatusUpdate(scope === 'delivery' ? 'Select Swiggy / Zomato USB printer...' : 'Select EPSON USB printer...');
+      await connectPersistentUsbPrinter(scope);
+      device = slot.device;
+    }
+  }
+
+  const ep = findUsbBulkOutEndpoint(device);
+  if (!ep) {
+    throw new Error('Could not access USB print endpoint.');
+  }
+
+  const label = getPersistentUsbLabel(scope);
+  onStatusUpdate(`Printing to ${label}...`);
+  const buffer = await buildEscPosBufferWithLogo(order, restaurant, { rasterFormat: 'gs-l' });
+
+  const CHUNK_SIZE = 4096;
+  for (let offset = 0; offset < buffer.length; offset += CHUNK_SIZE) {
+    const chunk = buffer.slice(offset, offset + CHUNK_SIZE);
+    const result = await device.transferOut(ep.endpointNumber, chunk);
+    if (result?.status && result.status !== 'ok') {
+      throw new Error(`USB transfer error: ${result.status}`);
+    }
+  }
+
+  const doneMsg = `Printed to ${label}!`;
+  onStatusUpdate(doneMsg);
+  return doneMsg;
+}
+
+const WINDOWS_BRIDGE_URL = 'http://127.0.0.1:9191';
+
+export async function checkWindowsBridgeHealth(timeoutMs = 350) {
+  if (typeof fetch === 'undefined' || typeof AbortController === 'undefined') return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${WINDOWS_BRIDGE_URL}/health`, {
+      method: 'GET',
+      signal: controller.signal
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function scanWindowsBridgeLanPrinters() {
+  if (isWindowsDesktopApp() && typeof window.MyfoodcartWindowsPrinter?.scanLanPrinters === 'function') {
+    const ips = await window.MyfoodcartWindowsPrinter.scanLanPrinters();
+    return Array.isArray(ips) ? ips : [];
+  }
+  const res = await fetch(`${WINDOWS_BRIDGE_URL}/scan`, { method: 'GET' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || 'Could not scan LAN printers.');
+  }
+  return Array.isArray(data.ips) ? data.ips : [];
+}
+
+export async function testWindowsBridgeLanIp(ip) {
+  const clean = String(ip || '').trim();
+  if (!clean) return false;
+  if (isWindowsDesktopApp() && typeof window.MyfoodcartWindowsPrinter?.testLanPrinterIp === 'function') {
+    return Boolean(await window.MyfoodcartWindowsPrinter.testLanPrinterIp(clean));
+  }
+  const res = await fetch(`${WINDOWS_BRIDGE_URL}/test-ip?ip=${encodeURIComponent(clean)}`, { method: 'GET' });
+  const data = await res.json().catch(() => ({}));
+  return Boolean(data?.ok);
+}
+
+export async function printViaWindowsBridge(
+  order,
+  restaurant,
+  onStatusUpdate = () => {},
+  printerName = '',
+  printerIp = ''
+) {
+  const scope = getOrderPrinterScope(order);
+  if (scope === 'delivery') {
+    throw new Error('Counter EPSON bridge is reserved for Counter Billing only.');
+  }
+  const activeWidth = getPrinterPaperWidth(restaurant?.id, 'counter');
+  const resolvedIp = String(printerIp || getSavedEpsonLanIp(restaurant?.id) || '').trim();
+  const resolvedPrinter = printerName || getSavedWindowsPrinter(restaurant?.id, 'counter') || 'EPSON';
+  const targetLabel = resolvedIp ? `LAN ${resolvedIp}` : resolvedPrinter;
+  onStatusUpdate(`Sending (${activeWidth}) silently to ${targetLabel}...`);
+
+  const rasterFormat = getLanRasterMode(restaurant?.id);
+  const buffer = await buildEscPosBufferWithLogo(order, restaurant, { rasterFormat });
+
+  if (isWindowsDesktopApp() && typeof window.MyfoodcartWindowsPrinter?.printRawEscPosIp === 'function') {
+    if (!resolvedIp) {
+      throw new Error('Enter your LAN Printer IP or click Scan LAN first.');
+    }
+    await window.MyfoodcartWindowsPrinter.printRawEscPosIp({
+      ip: resolvedIp,
+      escposBase64: uint8ToBase64(buffer)
+    });
+    const doneMsg = `Printed (${activeWidth}) silently to LAN ${resolvedIp}!`;
+    onStatusUpdate(doneMsg);
+    return doneMsg;
+  }
+
+  const res = await fetch(`${WINDOWS_BRIDGE_URL}/print`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      printerName: resolvedPrinter,
+      printerIp: resolvedIp,
+      escposBase64: uint8ToBase64(buffer),
+      docName: `Bill #${order?.id || ''}`
+    })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `Windows bridge error (${res.status}) printing to ${targetLabel}`);
+  }
+  const doneMsg = `Printed silently to ${data.printer || targetLabel}!`;
+  onStatusUpdate(doneMsg);
+  return doneMsg;
+}
+
+/**
+ * Print cleanly via Chrome/OS System Print Dialog (select installed printer in macOS/Windows Printers).
+ */
+export async function printViaSystemDialog(order, restaurant, onStatusUpdate = () => {}) {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    throw new Error('System print is only available in the browser.');
+  }
+  const scope = getOrderPrinterScope(order);
+  const paperWidth = getPrinterPaperWidth(restaurant?.id, scope);
+  onStatusUpdate(
+    scope === 'delivery'
+      ? `Preparing ${paperWidth} delivery slip for System Print...`
+      : `Preparing ${paperWidth} slip for System Print (EPSON)...`
+  );
+  const html = await buildWindowsThermalReceiptHtml(order, restaurant, paperWidth);
+
+  return new Promise((resolve, reject) => {
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.style.visibility = 'hidden';
+    document.body.appendChild(iframe);
+
+    const cleanup = () => {
+      setTimeout(() => {
+        iframe.remove();
+      }, 1500);
+    };
+
+    try {
+      const doc = iframe.contentWindow?.document;
+      if (!doc || !iframe.contentWindow) {
+        cleanup();
+        reject(new Error('Could not open print frame.'));
+        return;
+      }
+      doc.open();
+      doc.write(html);
+      doc.close();
+
+      setTimeout(() => {
+        try {
+          iframe.contentWindow.focus();
+          iframe.contentWindow.print();
+          onStatusUpdate('Sent to System Printer (EPSON)!');
+          cleanup();
+          resolve('Sent to System Printer!');
+        } catch (err) {
+          cleanup();
+          reject(err);
+        }
+      }, 280);
+    } catch (err) {
+      cleanup();
+      reject(err);
+    }
+  });
 }
 

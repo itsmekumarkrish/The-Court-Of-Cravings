@@ -31,7 +31,7 @@ import {
   ChefHat, QrCode, Smartphone, Lock, BarChart3, FileText, UtensilsCrossed,
   Menu, X, RefreshCw, ChevronRight, Building2, ShoppingBag, Columns2,
   Volume2, VolumeX, Bell, Mic, Printer, Bluetooth, ChevronDown, Store,
-  Maximize2, Minimize2, ShieldCheck, Download
+  Maximize2, Minimize2, ShieldCheck, Download, Bike
 } from 'lucide-react';
 import { syncAppAndCloudData } from './utils/appSync';
 import { usePwaInstall } from './hooks/usePwaInstall';
@@ -363,7 +363,7 @@ export default function App() {
           canonicalUrl.searchParams.delete('mode');
           changed = true;
         }
-      } else {
+      } else if (activeOutlet.id === currentRestaurantId) {
         const expectedPath = `/u/${encodeURIComponent(activeOutlet.id)}/`;
         if (canonicalUrl.pathname !== expectedPath) {
           canonicalUrl.pathname = expectedPath;
@@ -407,7 +407,7 @@ export default function App() {
     }
     const meta = PORTAL_VIEW_META[activeView];
     setDocumentTitle(`${activeOutlet.name} | ${meta ? meta.subtitle : 'Menu'}`);
-  }, [activeView, activeOutlet.id, activeOutlet.name, activeOutlet.tagline, activeOutlet.logo, companyConfig.companyName, companyConfig.companyLogo, showMasterAuthModal, isMasterAuthenticated]);
+  }, [activeView, currentRestaurantId, activeOutlet.id, activeOutlet.name, activeOutlet.tagline, activeOutlet.logo, companyConfig.companyName, companyConfig.companyLogo, showMasterAuthModal, isMasterAuthenticated]);
 
   // Listen to browser navigation popstate
   useEffect(() => {
@@ -758,6 +758,7 @@ export default function App() {
   };
 
   const renderDesktopNavButtons = () => {
+    const isMysuruExpress = currentRestaurantId === 'mysuru-express';
     const navItems = [
       {
         view: 'pos',
@@ -766,6 +767,14 @@ export default function App() {
         title: 'Counter POS • Order Taking & Billing',
         primary: activeOutlet.defaultView === 'pos' && activeView === 'kitchen' && !isCafeAuthenticated
       },
+      ...(isMysuruExpress ? [{
+        view: 'delivery',
+        label: 'Swiggy / Zomato',
+        icon: Bike,
+        title: 'Swiggy / Zomato • Coming Soon',
+        deliveryNav: true,
+        inactive: true
+      }] : []),
       {
         view: 'kitchen',
         label: 'Kitchen',
@@ -803,7 +812,7 @@ export default function App() {
         icon: Store,
         title: 'Outlet Profile & Password Settings'
       }
-    ].filter((item) => item.view !== activeView && canView(item.view));
+    ].filter((item) => item.inactive || (item.view !== activeView && canView(item.view)));
 
     return (
       <>
@@ -812,9 +821,14 @@ export default function App() {
           return (
             <button
               key={item.view}
-              className={`btn-admin-nav ${item.primary ? 'primary' : ''}`}
-              onClick={() => navigateTo(item.view)}
+              type="button"
+              className={`btn-admin-nav ${item.primary ? 'primary' : ''} ${item.deliveryNav ? 'delivery-nav-btn' : ''}`}
+              onClick={() => {
+                if (!item.inactive) navigateTo(item.view);
+              }}
+              aria-disabled={item.inactive ? 'true' : undefined}
               title={item.title}
+              id={item.deliveryNav ? 'nav-delivery-btn' : undefined}
             >
               <IconComp size={14} />
               <span>{item.label}</span>
@@ -909,16 +923,34 @@ export default function App() {
           {renderDesktopNavButtons()}
         </div>
 
-        {/* Mobile App 3-Line Menu Trigger */}
-        <button
-          type="button"
-          className="mobile-menu-toggle-btn"
-          onClick={() => setIsMobileMenuOpen(true)}
-          aria-label="Open Navigation Menu"
-          id="mobile-app-menu-btn"
-        >
-          <Menu size={20} />
-        </button>
+        {/* Mobile Header Quick Icon (Icon Only on Mysuru Express) + 3-Line Menu Trigger */}
+        <div className="mobile-header-right">
+          {currentRestaurantId === 'mysuru-express' && Boolean(currentRole) && (
+            <div className="mobile-header-icon-actions">
+              <button
+                type="button"
+                className="mobile-header-icon-btn delivery"
+                onClick={(e) => e.preventDefault()}
+                aria-disabled="true"
+                aria-label="Swiggy / Zomato"
+                title="Swiggy / Zomato • Coming Soon"
+                id="mobile-header-delivery-icon-btn"
+              >
+                <Bike size={19} />
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="mobile-menu-toggle-btn"
+            onClick={() => setIsMobileMenuOpen(true)}
+            aria-label="Open Navigation Menu"
+            id="mobile-app-menu-btn"
+          >
+            <Menu size={20} />
+          </button>
+        </div>
       </header>
     );
   };
