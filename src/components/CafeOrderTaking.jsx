@@ -90,6 +90,8 @@ export default function CafeOrderTaking({
   const [cart, setCart] = useState({});
   const [orderNotes, setOrderNotes] = useState('');
   const [parcelCount, setParcelCount] = useState(0);
+  const [discountType, setDiscountType] = useState('flat'); // 'flat' | 'percent'
+  const [discountInput, setDiscountInput] = useState('');
 
   const [isBillModalOpen, setIsBillModalOpen] = useState(false);
   const [billedOrder, setBilledOrder] = useState(null);
@@ -277,7 +279,14 @@ export default function CafeOrderTaking({
   }, [cartItems]);
 
   const parcelChargeTotal = parcelCount * PARCEL_UNIT_CHARGE;
-  const finalBillTotal = totalPrice + parcelChargeTotal;
+  const grossBillTotal = totalPrice + parcelChargeTotal;
+  const parsedDiscountInput = Math.max(0, Number(discountInput) || 0);
+  const clampedDiscountPercent = discountType === 'percent' ? Math.min(parsedDiscountInput, 100) : 0;
+  const rawDiscountAmount = discountType === 'percent'
+    ? Math.round((grossBillTotal * clampedDiscountPercent) / 100)
+    : parsedDiscountInput;
+  const discountAmount = Math.min(grossBillTotal, Math.round(rawDiscountAmount));
+  const finalBillTotal = Math.max(0, grossBillTotal - discountAmount);
 
   const updateQuantity = (dishId, delta) => {
     setCart(prev => {
@@ -352,6 +361,8 @@ export default function CafeOrderTaking({
     if (totalItemsCount === 0) return;
     setBilledOrder(null);
     setParcelCount(0);
+    setDiscountType('flat');
+    setDiscountInput('');
     setPrintStatus('');
     setPrintError('');
     setPrintSuccess(false);
@@ -385,6 +396,12 @@ export default function CafeOrderTaking({
       restaurantId: restaurant.id,
       items: finalItems,
       totalAmount: finalBillTotal,
+      subtotalAmount: grossBillTotal,
+      discountType: discountAmount > 0 ? discountType : null,
+      discountValue: discountAmount > 0
+        ? (discountType === 'percent' ? clampedDiscountPercent : discountAmount)
+        : 0,
+      discountAmount,
       notes: orderNotes,
       orderType: isHdMode ? 'hd' : 'regular',
       paymentMethod,
@@ -400,6 +417,8 @@ export default function CafeOrderTaking({
     setCart({});
     setOrderNotes('');
     setParcelCount(0);
+    setDiscountType('flat');
+    setDiscountInput('');
 
     if (autoPrintEnabled) {
       await triggerAutomaticPrint(newOrder);
@@ -456,6 +475,8 @@ export default function CafeOrderTaking({
     setIsBillModalOpen(false);
     setBilledOrder(null);
     setParcelCount(0);
+    setDiscountType('flat');
+    setDiscountInput('');
     setPrintStatus('');
     setPrintError('');
     setPrintSuccess(false);
@@ -883,6 +904,14 @@ export default function CafeOrderTaking({
                       <strong>{restaurant.currency}{parcelChargeTotal}</strong>
                     </div>
                   )}
+                  {discountAmount > 0 && (
+                    <div className="pos-modal-line pos-modal-discount-line">
+                      <span>
+                        Discount{discountType === 'percent' ? ` (${clampedDiscountPercent}%)` : ''}
+                      </span>
+                      <strong>−{restaurant.currency}{discountAmount}</strong>
+                    </div>
+                  )}
                 </div>
 
                 {/* Parcel Charge Stepper (Always visible before printing bill) */}
@@ -915,6 +944,74 @@ export default function CafeOrderTaking({
                     >
                       +
                     </button>
+                  </div>
+                </div>
+
+                {/* Optional Discount Bar (₹ Flat or % off before printing bill) */}
+                <div className="pos-discount-bar" id="pos-discount-bar">
+                  <div className="pos-parcel-info">
+                    <span className="pos-parcel-title">Discount</span>
+                    <span className="pos-discount-sub">
+                      {discountAmount > 0
+                        ? `−${restaurant.currency}${discountAmount}${discountType === 'percent' ? ` (${clampedDiscountPercent}% off)` : ' off'}`
+                        : 'Optional ₹ or % off'}
+                    </span>
+                  </div>
+
+                  <div className="pos-discount-controls">
+                    <div className="pos-discount-mode-switch" role="group" aria-label="Discount type">
+                      <button
+                        type="button"
+                        className={`pos-discount-mode-btn ${discountType === 'flat' ? 'active' : ''}`}
+                        onClick={() => setDiscountType('flat')}
+                        id="pos-discount-mode-flat"
+                      >
+                        {restaurant.currency}
+                      </button>
+                      <button
+                        type="button"
+                        className={`pos-discount-mode-btn ${discountType === 'percent' ? 'active' : ''}`}
+                        onClick={() => setDiscountType('percent')}
+                        id="pos-discount-mode-percent"
+                      >
+                        %
+                      </button>
+                    </div>
+
+                    <input
+                      id="pos-discount-input"
+                      type="number"
+                      min="0"
+                      max={discountType === 'percent' ? 100 : grossBillTotal}
+                      step="1"
+                      inputMode="numeric"
+                      className="pos-discount-input"
+                      placeholder="0"
+                      value={discountInput}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw === '') {
+                          setDiscountInput('');
+                          return;
+                        }
+                        const num = Math.max(0, Number(raw) || 0);
+                        setDiscountInput(discountType === 'percent' && num > 100 ? '100' : raw);
+                      }}
+                      aria-label="Discount amount"
+                    />
+
+                    {discountInput !== '' && (
+                      <button
+                        type="button"
+                        className="pos-discount-clear-btn"
+                        onClick={() => setDiscountInput('')}
+                        title="Clear discount"
+                        aria-label="Clear discount"
+                        id="pos-discount-clear-btn"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -961,6 +1058,20 @@ export default function CafeOrderTaking({
                       <strong>{restaurant.currency}{item.price * item.quantity}</strong>
                     </div>
                   ))}
+                  {billedOrder.discountAmount > 0 && (
+                    <>
+                      <div className="pos-modal-line" style={{ color: '#78716C', marginTop: '0.25rem' }}>
+                        <span>Subtotal</span>
+                        <span>{restaurant.currency}{billedOrder.subtotalAmount || (billedOrder.totalAmount + billedOrder.discountAmount)}</span>
+                      </div>
+                      <div className="pos-modal-line pos-modal-discount-line">
+                        <span>
+                          Discount{billedOrder.discountType === 'percent' && billedOrder.discountValue ? ` (${billedOrder.discountValue}%)` : ''}
+                        </span>
+                        <strong>−{restaurant.currency}{billedOrder.discountAmount}</strong>
+                      </div>
+                    </>
+                  )}
                   <div className="pos-modal-total">
                     <span>Total Paid ({billedOrder.paymentMethod === 'upi' ? 'Online' : 'Cash'})</span>
                     <strong className="pos-modal-total-amount">{restaurant.currency}{billedOrder.totalAmount}</strong>

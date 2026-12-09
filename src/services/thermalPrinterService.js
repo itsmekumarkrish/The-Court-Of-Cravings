@@ -237,9 +237,30 @@ function getThermalHeaderMeta(restaurant, lineWidth = 32) {
 /**
  * Generate human-readable plain text receipt (for RawBT intent or preview)
  */
+export function getReceiptTotalsSummary(order) {
+  const itemsTotal = (order?.items || []).reduce(
+    (sum, it) => sum + ((Number(it.price) || 0) * (Number(it.quantity) || 1)),
+    0
+  );
+  const discountAmount = Math.max(0, Number(order?.discountAmount) || 0);
+  const finalTotal = Math.max(0, Number(order?.totalAmount) || 0);
+  const rawSubtotal = Number(order?.subtotalAmount);
+  const subtotal = Number.isFinite(rawSubtotal) && rawSubtotal > 0
+    ? rawSubtotal
+    : discountAmount > 0
+    ? finalTotal + discountAmount
+    : itemsTotal || finalTotal;
+  const discountLabel =
+    order?.discountType === 'percent' && Number(order?.discountValue) > 0
+      ? `Discount (${Number(order.discountValue)}%):`
+      : 'Discount:';
+  return { subtotal, discountAmount, discountLabel, finalTotal };
+}
+
 export function generatePlainTextReceipt(order, restaurant) {
   const { titleLines, detailEntries } = getThermalHeaderMeta(restaurant);
   const { dateOnly, timeOnly } = formatReceiptDateTime(order.createdAt);
+  const { subtotal, discountAmount, discountLabel, finalTotal } = getReceiptTotalsSummary(order);
 
   const lines = [
     '================================',
@@ -261,9 +282,12 @@ export function generatePlainTextReceipt(order, restaurant) {
   });
 
   lines.push('--------------------------------');
-  lines.push(formatTwoColumns('Subtotal:', `₹${order.totalAmount || 0}`));
+  lines.push(formatTwoColumns('Subtotal:', `₹${subtotal}`));
+  if (discountAmount > 0) {
+    lines.push(formatTwoColumns(discountLabel, `-₹${discountAmount}`));
+  }
   lines.push('--------------------------------');
-  lines.push(formatTwoColumns('GRAND TOTAL:', `₹${order.totalAmount || 0}`));
+  lines.push(formatTwoColumns('GRAND TOTAL:', `₹${finalTotal}`));
   lines.push('================================');
 
   if (order.notes) {
@@ -670,14 +694,18 @@ export function buildEscPosBuffer(order, restaurant, headerRasterBytes = null, p
     parts.push(encoder.encode(`${formatItemRow(it.name, it.quantity || 1, itemTotal, cols, 'Rs.', priceColWidth, qtyColWidth)}\r\n`));
   });
 
+  const { subtotal, discountAmount, discountLabel, finalTotal } = getReceiptTotalsSummary(order);
   parts.push(encoder.encode(`${sepDash}\r\n`));
-  parts.push(encoder.encode(`${formatTwoColumns('Subtotal:', formatFixedPrice('Rs.', order.totalAmount || 0, priceColWidth), cols)}\r\n`));
+  parts.push(encoder.encode(`${formatTwoColumns('Subtotal:', formatFixedPrice('Rs.', subtotal, priceColWidth), cols)}\r\n`));
+  if (discountAmount > 0) {
+    parts.push(encoder.encode(`${formatTwoColumns(discountLabel, formatFixedPrice('-Rs.', discountAmount, priceColWidth), cols)}\r\n`));
+  }
   parts.push(encoder.encode(`${sepDash}\r\n`));
 
   // Grand Total - Double Height & Bold with straight Rs. spacing
   parts.push(new Uint8Array([0x1b, 0x45, 0x01])); // Bold
   parts.push(new Uint8Array([0x1d, 0x21, 0x01])); // Double Height
-  parts.push(encoder.encode(`${formatTwoColumns('TOTAL BILL:', formatFixedPrice('Rs.', order.totalAmount || 0, priceColWidth), cols)}\r\n`));
+  parts.push(encoder.encode(`${formatTwoColumns('TOTAL BILL:', formatFixedPrice('Rs.', finalTotal, priceColWidth), cols)}\r\n`));
   parts.push(new Uint8Array([0x1d, 0x21, 0x00])); // Normal
   parts.push(new Uint8Array([0x1b, 0x45, 0x00])); // Bold OFF
 
@@ -1183,9 +1211,14 @@ export async function buildWindowsThermalReceiptHtml(order, restaurant, paperWid
       </tbody>
     </table>
     <div class="sep-dash"></div>
-    <div class="meta-row"><span>Subtotal:</span><span>${escapeReceiptHtml(`${currency}${order.totalAmount || 0}`)}</span></div>
+    ${(() => {
+      const { subtotal, discountAmount, discountLabel, finalTotal } = getReceiptTotalsSummary(order);
+      return `
+    <div class="meta-row"><span>Subtotal:</span><span>${escapeReceiptHtml(`${currency}${subtotal}`)}</span></div>
+    ${discountAmount > 0 ? `<div class="meta-row"><span>${escapeReceiptHtml(discountLabel)}</span><span>${escapeReceiptHtml(`-${currency}${discountAmount}`)}</span></div>` : ''}
     <div class="sep-dash"></div>
-    <div class="total-row"><span>TOTAL BILL:</span><span>${escapeReceiptHtml(`${currency}${order.totalAmount || 0}`)}</span></div>
+    <div class="total-row"><span>TOTAL BILL:</span><span>${escapeReceiptHtml(`${currency}${finalTotal}`)}</span></div>`;
+    })()}
     <div class="sep-eq"></div>
     ${order.notes ? `<div class="note-box">Kitchen Note: ${escapeReceiptHtml(order.notes)}</div><div class="sep-dash"></div>` : ''}
     <div class="footer">

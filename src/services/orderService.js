@@ -202,6 +202,10 @@ export function placeOrder({
   restaurantId = PRIMARY_OUTLET_ID,
   items,
   totalAmount,
+  subtotalAmount = null,
+  discountType = null,
+  discountValue = 0,
+  discountAmount = 0,
   notes = '',
   orderType = 'regular',
   paymentMethod = null,
@@ -225,6 +229,9 @@ export function placeOrder({
   const fbPath = `orders/byOutlet/${restaurantId}/${fbKey}`;
   const isHd = orderType === 'hd';
   const resolvedStatus = status || (isHd ? 'completed' : 'new');
+  const cleanDiscountAmount = Math.max(0, Number(discountAmount) || 0);
+  const cleanDiscountValue = Math.max(0, Number(discountValue) || 0);
+  const cleanSubtotalAmount = Number(subtotalAmount);
   const newOrder = {
     id: `${nextToken}`,
     _fbKey: fbKey,
@@ -236,6 +243,16 @@ export function placeOrder({
     ...(dismissedFromKitchen ? { dismissedFromKitchen: true } : {}),
     ...(skipKitchenAutoPrint ? { skipKitchenAutoPrint: true } : {}),
     ...(parcelCount > 0 ? { parcelCount, parcelCharge } : {}),
+    ...(cleanDiscountAmount > 0
+      ? {
+          subtotalAmount: Number.isFinite(cleanSubtotalAmount) && cleanSubtotalAmount > 0
+            ? cleanSubtotalAmount
+            : totalAmount + cleanDiscountAmount,
+          discountType: discountType === 'percent' ? 'percent' : 'flat',
+          discountValue: cleanDiscountValue,
+          discountAmount: cleanDiscountAmount
+        }
+      : {}),
     ...(paymentMethod === 'cash' || paymentMethod === 'upi' ? { paymentMethod } : {}),
     createdAt: new Date().toISOString(),
     notes: notes.trim(),

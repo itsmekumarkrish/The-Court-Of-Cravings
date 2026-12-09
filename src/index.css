@@ -5012,6 +5012,11 @@ select {
   font-weight: 700;
 }
 
+.pos-modal-discount-line {
+  color: #15803D;
+  font-weight: 700;
+}
+
 .pos-parcel-bar {
   display: flex;
   align-items: center;
@@ -5091,6 +5096,96 @@ select {
   font-weight: 800;
   color: var(--color-espresso);
   font-variant-numeric: tabular-nums;
+}
+
+.pos-discount-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 1.25rem;
+  background: #F6FBF7;
+  border-bottom: 1px solid #DFECE2;
+}
+
+.pos-discount-sub {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #15803D;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-discount-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.pos-discount-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  background: #E8F2EA;
+  border: 1px solid #C5DFCA;
+  border-radius: 9px;
+  padding: 2px;
+}
+
+.pos-discount-mode-btn {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 0.45rem;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #166534;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.pos-discount-mode-btn.active {
+  background: #15803D;
+  color: #FFFFFF;
+}
+
+.pos-discount-input {
+  width: 68px;
+  height: 34px;
+  padding: 0 0.45rem;
+  border: 1.5px solid #BBD7C1;
+  border-radius: 9px;
+  background: #FFFFFF;
+  color: var(--color-espresso);
+  font-size: 0.9rem;
+  font-weight: 800;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.pos-discount-input:focus {
+  border-color: #15803D;
+}
+
+.pos-discount-clear-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid #D6D3D1;
+  background: #FFFFFF;
+  color: #57534E;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.pos-discount-clear-btn:hover {
+  background: #FEE2E2;
+  border-color: #FCA5A5;
+  color: #B91C1C;
 }
 
 .pos-modal-total-strip {
@@ -5237,7 +5332,8 @@ select {
     font-size: 0.96rem;
   }
 
-  .pos-payment-modal .pos-parcel-bar {
+  .pos-payment-modal .pos-parcel-bar,
+  .pos-payment-modal .pos-discount-bar {
     padding: 0.9rem 1.75rem;
   }
 
@@ -5245,7 +5341,8 @@ select {
     font-size: 0.94rem;
   }
 
-  .pos-payment-modal .pos-parcel-sub {
+  .pos-payment-modal .pos-parcel-sub,
+  .pos-payment-modal .pos-discount-sub {
     font-size: 0.78rem;
   }
 

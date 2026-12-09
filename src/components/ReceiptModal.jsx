@@ -7,7 +7,8 @@ import {
   printViaWindowsUsb,
   isPersistentBleConnected,
   isWindowsDesktopApp,
-  getTransparentPrintLogoDataUrl
+  getTransparentPrintLogoDataUrl,
+  getReceiptTotalsSummary
 } from '../services/thermalPrinterService';
 import { updateOrderPaymentMethod } from '../services/orderService';
 
@@ -62,6 +63,7 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
   if (!order) return null;
 
   const { date, time } = formatDateTime(order.createdAt);
+  const { subtotal, discountAmount, discountLabel, finalTotal } = getReceiptTotalsSummary(order);
   const branchName = restaurant?.branchName || '';
   const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
   const activePayment = paymentOverride?.orderId === order.id
@@ -269,11 +271,17 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
         <div className="receipt-totals-area">
           <div className="receipt-total-row">
             <span style={{ color: '#78716C' }}>Subtotal</span>
-            <strong>₹{order.totalAmount}</strong>
+            <strong>₹{subtotal}</strong>
           </div>
+          {discountAmount > 0 && (
+            <div className="receipt-total-row">
+              <span style={{ color: '#15803D', fontWeight: 700 }}>{discountLabel.replace(/:$/, '')}</span>
+              <strong style={{ color: '#15803D' }}>−₹{discountAmount}</strong>
+            </div>
+          )}
           <div className="receipt-total-row grand">
             <span>Total Bill Amount</span>
-            <span style={{ color: 'var(--color-espresso)' }}>₹{order.totalAmount}</span>
+            <span style={{ color: 'var(--color-espresso)' }}>₹{finalTotal}</span>
           </div>
         </div>
 
