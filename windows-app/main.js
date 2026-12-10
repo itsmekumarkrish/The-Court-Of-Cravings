@@ -1,9 +1,10 @@
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const net = require('node:net');
 const path = require('node:path');
-const { app, BrowserWindow, Menu, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, net: electronNet } = require('electron');
 
 const flavors = require('./app-flavors.json');
 
@@ -21,10 +22,207 @@ function loadFlavorConfig() {
 }
 
 const ACTIVE_FLAVOR = loadFlavorConfig();
-const APP_BASE_URL = ACTIVE_FLAVOR.startUrl || 'https://myfoodcart-hub.vercel.app/u/mysuru-express/?view=pos';
+const LIVE_WEB_ORIGIN = 'https://myfoodcart-hub.vercel.app';
+const APP_BASE_URL = ACTIVE_FLAVOR.startUrl || `${LIVE_WEB_ORIGIN}/u/mysuru-express/?view=pos`;
 const IS_OWNER_FLAVOR = ACTIVE_FLAVOR.flavor === 'owner';
 const BUNDLED_WEB_DIR = path.join(__dirname, 'web-dist');
 const BUNDLED_INDEX_PATH = path.join(BUNDLED_WEB_DIR, 'index.html');
+
+function getLiveCacheDir() {
+  return path.join(app.getPath('userData'), 'live-web-cache');
+}
+
+function getLiveCacheIndexPath() {
+  return path.join(getLiveCacheDir(), 'index.html');
+}
+
+function getLiveCacheMetaPath() {
+  return path.join(getLiveCacheDir(), 'meta.json');
+}
+
+function getBundledMtimeMs() {
+  try {
+    return fs.existsSync(BUNDLED_INDEX_PATH) ? fs.statSync(BUNDLED_INDEX_PATH).mtimeMs : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function sha256Text(text) {
+  return crypto.createHash('sha256').update(String(text || ''), 'utf8').digest('hex');
+}
+
+function extractAssetRefsFromHtml(html) {
+  const refs = new Set();
+  const assetRe = /(?:src|href)=["'](\/(?:assets\/[^"'#?]+|[^"'#?]+\.(?:png|jpg|jpeg|webp|svg|ico|json)))["']/gi;
+  let match = assetRe.exec(String(html || ''));
+  while (match) {
+    const clean = match[1].split('?')[0].split('#')[0];
+    if (clean && !clean.startsWith('/api/')) {
+      refs.add(clean);
+    }
+    match = assetRe.exec(String(html || ''));
+  }
+  return Array.from(refs);
+}
+
+function resolveCachedOrBundledFile(relWebPath) {
+  const safeRel = path.normalize(relWebPath).replace(/^([.]{2}[/\\])+/, '').replace(/^[/\\]+/, '');
+  const liveDir = path.resolve(getLiveCacheDir());
+  const liveCandidate = path.resolve(liveDir, safeRel);
+  if (liveCandidate.startsWith(liveDir) && fs.existsSync(liveCandidate) && !fs.statSync(liveCandidate).isDirectory()) {
+    return liveCandidate;
+  }
+  const bundledDir = path.resolve(BUNDLED_WEB_DIR);
+  const bundledCandidate = path.resolve(bundledDir, safeRel);
+  if (bundledCandidate.startsWith(bundledDir) && fs.existsSync(bundledCandidate) && !fs.statSync(bundledCandidate).isDirectory()) {
+    return bundledCandidate;
+  }
+  return '';
+}
+
+function hasValidLiveCache() {
+  try {
+    const liveIdx = getLiveCacheIndexPath();
+    if (!fs.existsSync(liveIdx)) return false;
+    const metaRaw = fs.existsSync(getLiveCacheMetaPath())
+      ? JSON.parse(fs.readFileSync(getLiveCacheMetaPath(), 'utf8'))
+      : null;
+    if (!metaRaw || Number(metaRaw.bundledMtime || 0) !== getBundledMtimeMs()) {
+      try {
+        fs.rmSync(getLiveCacheDir(), { recursive: true, force: true });
+      } catch {
+        // ignore stale cache cleanup error
+      }
+      return false;
+    }
+    const html = fs.readFileSync(liveIdx, 'utf8');
+    const criticalAssets = extractAssetRefsFromHtml(html).filter((p) => p.startsWith('/assets/'));
+    if (criticalAssets.length === 0) return false;
+    return criticalAssets.every((assetPath) => {
+      const resolved = resolveCachedOrBundledFile(assetPath);
+      return Boolean(resolved && fs.statSync(resolved).size > 0);
+    });
+  } catch {
+    return false;
+  }
+}
+
+function getActiveIndexPath() {
+  return hasValidLiveCache() ? getLiveCacheIndexPath() : BUNDLED_INDEX_PATH;
+}
+
+let liveSyncPromise = null;
+
+async function downloadLiveAsset(relWebPath, timeoutMs = 6000) {
+  const safeRel = path.normalize(relWebPath).replace(/^([.]{2}[/\\])+/, '').replace(/^[/\\]+/, '');
+  const liveDir = path.resolve(getLiveCacheDir());
+  const destPath = path.resolve(liveDir, safeRel);
+  if (!destPath.startsWith(liveDir)) return false;
+
+  const res = await electronNet.fetch(`${LIVE_WEB_ORIGIN}${relWebPath}`, {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (!res.ok) return false;
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length === 0) return false;
+
+  fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  const tmpPath = `${destPath}.tmp-${Date.now()}`;
+  fs.writeFileSync(tmpPath, buf);
+  fs.renameSync(tmpPath, destPath);
+  return true;
+}
+
+async function syncLiveWebBundle(timeoutMs = 2500) {
+  if (liveSyncPromise) return liveSyncPromise;
+  liveSyncPromise = (async () => {
+    try {
+      const liveDir = getLiveCacheDir();
+      fs.mkdirSync(liveDir, { recursive: true });
+
+      const bundledMtime = getBundledMtimeMs();
+      const res = await electronNet.fetch(`${LIVE_WEB_ORIGIN}/`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      if (!res.ok) return { updated: false };
+      const ctype = String(res.headers.get('content-type') || '').toLowerCase();
+      if (!ctype.includes('text/html')) return { updated: false };
+
+      const html = await res.text();
+      if (!html.includes('id="root"') && !html.includes("id='root'")) {
+        return { updated: false };
+      }
+
+      const refs = extractAssetRefsFromHtml(html);
+      const criticalAssets = refs.filter((p) => p.startsWith('/assets/'));
+      if (criticalAssets.length === 0) return { updated: false };
+
+      const newHash = sha256Text(html);
+      const currentIdxPath = getActiveIndexPath();
+      const currentHtml = fs.existsSync(currentIdxPath) ? fs.readFileSync(currentIdxPath, 'utf8') : '';
+      if (currentHtml && sha256Text(currentHtml) === newHash) {
+        return { updated: false };
+      }
+
+      // Download all missing /assets/* bundles first before swapping index.html
+      for (const relPath of criticalAssets) {
+        if (!resolveCachedOrBundledFile(relPath)) {
+          const ok = await downloadLiveAsset(relPath, Math.max(6000, timeoutMs * 2));
+          if (!ok) return { updated: false };
+        }
+      }
+
+      // Download any new static icons/logos best-effort
+      for (const relPath of refs) {
+        if (!relPath.startsWith('/assets/') && !resolveCachedOrBundledFile(relPath)) {
+          await downloadLiveAsset(relPath, 4000).catch(() => false);
+        }
+      }
+
+      // Verify all critical assets exist before writing live index.html
+      const allReady = criticalAssets.every((relPath) => {
+        const resolved = resolveCachedOrBundledFile(relPath);
+        return Boolean(resolved && fs.statSync(resolved).size > 0);
+      });
+      if (!allReady) return { updated: false };
+
+      const liveIdx = getLiveCacheIndexPath();
+      const tmpIdx = `${liveIdx}.tmp-${Date.now()}`;
+      fs.writeFileSync(tmpIdx, html, 'utf8');
+      fs.renameSync(tmpIdx, liveIdx);
+
+      fs.writeFileSync(
+        getLiveCacheMetaPath(),
+        JSON.stringify({ syncedAt: Date.now(), bundledMtime, htmlHash: newHash }, null, 2)
+      );
+
+      // Prune stale cached /assets/* files no longer referenced by live HTML
+      try {
+        const assetsDir = path.join(liveDir, 'assets');
+        if (fs.existsSync(assetsDir)) {
+          const keepNames = new Set(criticalAssets.map((p) => path.basename(p)));
+          fs.readdirSync(assetsDir).forEach((name) => {
+            if (!keepNames.has(name)) {
+              fs.rmSync(path.join(assetsDir, name), { force: true });
+            }
+          });
+        }
+      } catch {
+        // ignore prune error
+      }
+
+      return { updated: true };
+    } catch {
+      return { updated: false };
+    } finally {
+      liveSyncPromise = null;
+    }
+  })();
+  return liveSyncPromise;
+}
 
 const ALLOWED_HOSTS = new Set([
   '127.0.0.1',
@@ -76,23 +274,31 @@ function startBundledWebServer() {
   }
 
   return new Promise((resolve) => {
-    const server = http.createServer((req, res) => {
+    const server = http.createServer(async (req, res) => {
       try {
         const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
         let pathname = decodeURIComponent(reqUrl.pathname || '/');
         if (pathname === '/') {
           pathname = '/index.html';
         }
-        const safeRel = path.normalize(pathname).replace(/^([.]{2}[/\\])+/, '').replace(/^[/\\]+/, '');
-        let filePath = path.resolve(BUNDLED_WEB_DIR, safeRel);
-        if (!filePath.startsWith(path.resolve(BUNDLED_WEB_DIR))) {
-          res.writeHead(403);
-          res.end('Forbidden');
-          return;
+
+        const isIndexRequest = pathname === '/index.html';
+        let filePath = isIndexRequest ? getActiveIndexPath() : resolveCachedOrBundledFile(pathname);
+
+        if (!filePath && path.extname(pathname)) {
+          const fetched = await downloadLiveAsset(pathname, 3500).catch(() => false);
+          if (fetched) {
+            filePath = resolveCachedOrBundledFile(pathname);
+          }
         }
 
-        if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-          filePath = BUNDLED_INDEX_PATH;
+        if (!filePath) {
+          if (path.extname(pathname)) {
+            res.writeHead(404);
+            res.end('Not found');
+            return;
+          }
+          filePath = getActiveIndexPath();
         }
 
         const ext = path.extname(filePath).toLowerCase();
@@ -105,8 +311,9 @@ function startBundledWebServer() {
         fs.createReadStream(filePath).pipe(res);
       } catch {
         try {
+          const fallbackIdx = getActiveIndexPath();
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
-          fs.createReadStream(BUNDLED_INDEX_PATH).pipe(res);
+          fs.createReadStream(fallbackIdx).pipe(res);
         } catch {
           res.writeHead(500);
           res.end('Offline UI read error');
@@ -331,7 +538,10 @@ function buildApplicationMenu() {
           {
             label: 'Reload',
             accelerator: 'CmdOrCtrl+R',
-            click: () => mainWindow?.webContents.reloadIgnoringCache()
+            click: async () => {
+              await syncLiveWebBundle(3000);
+              mainWindow?.webContents.reloadIgnoringCache();
+            }
           },
           {
             label: 'Toggle Fullscreen',
@@ -366,7 +576,10 @@ function buildApplicationMenu() {
         {
           label: 'Reload',
           accelerator: 'CmdOrCtrl+R',
-          click: () => mainWindow?.webContents.reloadIgnoringCache()
+          click: async () => {
+            await syncLiveWebBundle(3000);
+            mainWindow?.webContents.reloadIgnoringCache();
+          }
         },
         {
           label: 'Toggle Fullscreen',
@@ -775,9 +988,19 @@ function registerPrinterIpc() {
 }
 
 app.whenReady().then(async () => {
+  hasValidLiveCache();
+  await Promise.race([
+    syncLiveWebBundle(2200),
+    new Promise((resolve) => setTimeout(resolve, 2200))
+  ]);
   await startBundledWebServer();
   registerPrinterIpc();
   createWindow();
+
+  // Keep offline cache refreshed quietly every 15 minutes when online
+  setInterval(() => {
+    syncLiveWebBundle(5000);
+  }, 15 * 60 * 1000);
 });
 
 app.on('will-quit', () => {
