@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Plus, Search, X, Pencil, Trash2, Upload, RefreshCw, Copy,
-  Building2, CheckCircle2, Loader2, UtensilsCrossed, ArrowLeft
+  Building2, CheckCircle2, Loader2, UtensilsCrossed, Lock
 } from 'lucide-react';
 import {
   DEFAULT_FOOD_IMAGE,
@@ -19,6 +19,9 @@ import {
 import { PRIMARY_OUTLET, getOutletById, getOutlets } from '../services/outletService';
 import CategoryIcon from './CategoryIcon';
 import MenuLanguageToggle from './MenuLanguageToggle';
+import StaffAuthModal from './StaffAuthModal';
+
+const COPY_MENU_PIN = '1996';
 import {
   useMenuLanguage,
   isKannadaSupportedOutlet,
@@ -47,8 +50,7 @@ const CATEGORY_ICON_OPTIONS = [
 ];
 
 export default function MenuManager({
-  currentRestaurantId = 'court-diyanvi',
-  onBackToKitchen
+  currentRestaurantId = 'court-diyanvi'
 }) {
   const outlet = getOutletById(currentRestaurantId);
   const [overrides, setOverrides] = useState(() => getMenuOverrides());
@@ -80,6 +82,7 @@ export default function MenuManager({
   const [isSaving, setIsSaving] = useState(false);
   const [modalError, setModalError] = useState('');
   const [isCopyModalOpen, setIsCopyModalOpen] = useState(false);
+  const [isCopyAuthModalOpen, setIsCopyAuthModalOpen] = useState(false);
   const [copySourceId, setCopySourceId] = useState(PRIMARY_OUTLET.id);
   const [isCopying, setIsCopying] = useState(false);
   const [copyError, setCopyError] = useState('');
@@ -262,17 +265,12 @@ export default function MenuManager({
       {/* Top Toolbar Card */}
       <div className="reports-toolbar-card mm-toolbar-card no-print">
         <div className="mm-toolbar-top-row">
-          {onBackToKitchen ? (
-            <button
-              type="button"
-              onClick={onBackToKitchen}
-              className="reports-nav-back-pill"
-              id="menu-manager-back-btn"
-            >
-              <ArrowLeft size={14} />
-              <span>Kitchen</span>
-            </button>
-          ) : <div />}
+          <div>
+            <h2 className="reports-headline">Menu Manager • {outlet.name}</h2>
+            <p className="reports-subhead">
+              Add, Edit, Pricing, Stock & Photos • Live Cloud Sync
+            </p>
+          </div>
 
           <button
             type="button"
@@ -283,13 +281,6 @@ export default function MenuManager({
             <RefreshCw size={13} className={isSyncing ? 'spin-icon' : ''} />
             <span>{isSyncing ? 'Syncing…' : 'Sync'}</span>
           </button>
-        </div>
-
-        <div style={{ width: '100%' }}>
-          <h2 className="reports-headline">Menu Manager • {outlet.name}</h2>
-          <p className="reports-subhead">
-            Add, Edit, Pricing, Stock & Photos • Live Cloud Sync
-          </p>
         </div>
 
         <div className="mm-toolbar-controls">
@@ -320,16 +311,12 @@ export default function MenuManager({
           {outlet.id !== PRIMARY_OUTLET.id && otherOutlets.length > 0 && (
             <button
               type="button"
-              onClick={() => {
-                setCopySourceId(otherOutlets[0].id);
-                setCopyError('');
-                setIsCopyModalOpen(true);
-              }}
+              onClick={() => setIsCopyAuthModalOpen(true)}
               className="reports-action-btn secondary"
               id="menu-manager-copy-btn"
-              title="Copy starter menu from another outlet"
+              title="Copy starter menu from another outlet (PIN required)"
             >
-              <Copy size={13} />
+              <Lock size={12} />
               <span>Copy Menu</span>
             </button>
           )}
@@ -873,6 +860,22 @@ export default function MenuManager({
           </div>
         </div>
       )}
+
+      <StaffAuthModal
+        isOpen={isCopyAuthModalOpen}
+        expectedPin={COPY_MENU_PIN}
+        title="Copy Menu Protected"
+        subtitle={`Enter PIN to copy menu into ${outlet.name}`}
+        cancelLabel="Cancel"
+        submitLabel="Unlock Copy Menu"
+        onSuccess={() => {
+          setIsCopyAuthModalOpen(false);
+          setCopySourceId(otherOutlets[0]?.id || PRIMARY_OUTLET.id);
+          setCopyError('');
+          setIsCopyModalOpen(true);
+        }}
+        onCancel={() => setIsCopyAuthModalOpen(false)}
+      />
     </div>
   );
 }

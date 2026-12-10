@@ -52,13 +52,14 @@ import {
 } from '../utils/menuLanguage';
 import {
   Search, X, Banknote, Smartphone,
-  Bluetooth, CheckCircle2, AlertCircle, Loader2, Trash2, Printer, Building2, Lock,
+  Bluetooth, CheckCircle2, AlertCircle, Loader2, Trash2, Printer, Building2, Lock, Unlock,
   Minus, Plus, Usb, RefreshCw, Download
 } from 'lucide-react';
 
 const HD_AUTH_STORAGE_KEY = 'coc_hd_authenticated_v1';
 const POS_VIEW_MODE_KEY = 'coc_pos_menu_view_v1';
 const HD_PIN = '3752';
+const PRINTER_IP_PIN = '1996';
 const PARCEL_UNIT_CHARGE = 5;
 const POS_GRID_CLASS = {
   grid: 'grid-mode',
@@ -139,6 +140,8 @@ export default function CafeOrderTaking({
   const [winPrinters, setWinPrinters] = useState([]);
   const [loadingWinPrinters, setLoadingWinPrinters] = useState(false);
   const [winPrinterError, setWinPrinterError] = useState('');
+  const [isIpSettingsUnlocked, setIsIpSettingsUnlocked] = useState(false);
+  const [showIpAuthModal, setShowIpAuthModal] = useState(false);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const isWinApp = isWindowsDesktopApp();
 
@@ -270,9 +273,12 @@ export default function CafeOrderTaking({
       ? savedWinPrinterPref.name
       : getSavedWindowsPrinter(restaurant.id);
 
-  const handleOpenWinPrinterModal = async () => {
+  const handleOpenWinPrinterModal = async ({ resetLock = true } = {}) => {
+    if (resetLock) {
+      setIsIpSettingsUnlocked(false);
+      setBridgeCheckMsg('');
+    }
     setShowWinPrinterModal(true);
-    setBridgeCheckMsg('');
     setLoadingWinPrinters(true);
     setWinPrinterError('');
     try {
@@ -285,13 +291,27 @@ export default function CafeOrderTaking({
     }
   };
 
+  const handleCloseWinPrinterModal = () => {
+    setShowWinPrinterModal(false);
+    setIsIpSettingsUnlocked(false);
+  };
+
+  const handleCloseEpsonSetupModal = () => {
+    setShowEpsonSetupModal(false);
+    setIsIpSettingsUnlocked(false);
+  };
+
   const handleSelectWinPrinter = (printerName) => {
+    if (savedLanIp && !isIpSettingsUnlocked) {
+      setShowIpAuthModal(true);
+      return;
+    }
     setSavedEpsonLanIp(restaurant.id, '');
     setSavedLanIp('');
     setLanIpInput('');
     setSavedWindowsPrinter(restaurant.id, printerName);
     setSavedWinPrinterPref({ outletId: restaurant.id, name: printerName });
-    setShowWinPrinterModal(false);
+    handleCloseWinPrinterModal();
   };
 
   const effectiveMenu = useMemo(() => {
@@ -450,6 +470,10 @@ export default function CafeOrderTaking({
   };
 
   const handleScanLanPrinters = async () => {
+    if (!isIpSettingsUnlocked) {
+      setShowIpAuthModal(true);
+      return;
+    }
     setBridgeScanning(true);
     setBridgeCheckMsg('');
     try {
@@ -480,6 +504,10 @@ export default function CafeOrderTaking({
   };
 
   const handleSaveLanIp = async (ipOverride = null) => {
+    if (!isIpSettingsUnlocked) {
+      setShowIpAuthModal(true);
+      return;
+    }
     const rawVal = String(ipOverride !== null ? ipOverride : lanIpInput).trim();
     if (!rawVal) {
       setSavedEpsonLanIp(restaurant.id, '');
@@ -527,8 +555,8 @@ export default function CafeOrderTaking({
     setBridgeChecking(true);
     setBridgeCheckMsg('');
     try {
-      const targetIp = normalizeLanIpInput(lanIpInput) || savedLanIp;
-      if (isWinApp && targetIp && targetIp !== savedLanIp) {
+      const targetIp = isIpSettingsUnlocked ? (normalizeLanIpInput(lanIpInput) || savedLanIp) : savedLanIp;
+      if (isIpSettingsUnlocked && isWinApp && targetIp && targetIp !== savedLanIp) {
         setSavedEpsonLanIp(restaurant.id, targetIp);
         setSavedLanIp(targetIp);
       }
@@ -758,7 +786,7 @@ export default function CafeOrderTaking({
           {isWinApp && (
             <button
               type="button"
-              onClick={handleOpenWinPrinterModal}
+              onClick={() => handleOpenWinPrinterModal({ resetLock: true })}
               className={`reports-action-btn ${savedWinPrinter || savedLanIp || bleReady ? 'rawbt' : 'bluetooth'}`}
               title={
                 savedLanIp
@@ -788,6 +816,7 @@ export default function CafeOrderTaking({
             <button
               type="button"
               onClick={() => {
+                setIsIpSettingsUnlocked(false);
                 setBridgeCheckMsg('');
                 setShowEpsonSetupModal(true);
               }}
@@ -1433,7 +1462,7 @@ export default function CafeOrderTaking({
       {showWinPrinterModal && (
         <div
           className="receipt-modal-backdrop"
-          onClick={() => setShowWinPrinterModal(false)}
+          onClick={handleCloseWinPrinterModal}
           role="dialog"
           aria-modal="true"
           aria-labelledby="win-printer-modal-title"
@@ -1455,7 +1484,7 @@ export default function CafeOrderTaking({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowWinPrinterModal(false)}
+                  onClick={handleCloseWinPrinterModal}
                   aria-label="Close printer picker"
                   style={{ background: 'rgba(255,255,255,0.12)', color: '#FFF', borderRadius: '8px', padding: '0.35rem', flexShrink: 0 }}
                 >
@@ -1470,20 +1499,33 @@ export default function CafeOrderTaking({
                   <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>
                     Direct LAN Printer (Port 9100)
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleScanLanPrinters}
-                    disabled={bridgeScanning}
-                    className="reports-action-btn rawbt"
-                    style={{ padding: '0.35rem 0.7rem', fontSize: '0.75rem' }}
-                    id="win-scan-lan-btn"
-                  >
-                    {bridgeScanning ? <Loader2 size={12} className="spin-slow" /> : <RefreshCw size={12} />}
-                    <span>{bridgeScanning ? 'Scanning...' : 'Scan LAN'}</span>
-                  </button>
+                  {isIpSettingsUnlocked ? (
+                    <button
+                      type="button"
+                      onClick={handleScanLanPrinters}
+                      disabled={bridgeScanning}
+                      className="reports-action-btn rawbt"
+                      style={{ padding: '0.35rem 0.7rem', fontSize: '0.75rem' }}
+                      id="win-scan-lan-btn"
+                    >
+                      {bridgeScanning ? <Loader2 size={12} className="spin-slow" /> : <RefreshCw size={12} />}
+                      <span>{bridgeScanning ? 'Scanning...' : 'Scan LAN'}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowIpAuthModal(true)}
+                      className="reports-action-btn secondary"
+                      style={{ padding: '0.35rem 0.7rem', fontSize: '0.75rem' }}
+                      id="win-unlock-ip-btn"
+                    >
+                      <Lock size={12} />
+                      <span>Unlock IP (PIN)</span>
+                    </button>
+                  )}
                 </div>
 
-                {scannedIps.length > 0 && (
+                {isIpSettingsUnlocked && scannedIps.length > 0 && (
                   <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
                     {scannedIps.map((ip) => (
                       <button
@@ -1502,34 +1544,67 @@ export default function CafeOrderTaking({
                   <input
                     type="text"
                     className="pos-note-input"
-                    style={{ flex: 1, margin: 0, background: '#FFF' }}
+                    style={{
+                      flex: 1,
+                      margin: 0,
+                      background: isIpSettingsUnlocked ? '#FFF' : '#F3EFE9',
+                      color: isIpSettingsUnlocked ? '#1C1917' : '#78716C'
+                    }}
                     placeholder="Printer IP (e.g. 192.168.1.51)"
-                    value={lanIpInput}
+                    value={isIpSettingsUnlocked ? lanIpInput : (savedLanIp || 'Locked — Enter PIN to set IP')}
+                    readOnly={!isIpSettingsUnlocked}
+                    disabled={!isIpSettingsUnlocked}
                     onChange={(e) => setLanIpInput(e.target.value)}
                     id="win-epson-lan-ip-input"
                   />
-                  <button
-                    type="button"
-                    onClick={() => handleSaveLanIp()}
-                    disabled={bridgeChecking}
-                    className="reports-action-btn bluetooth"
-                    id="win-save-lan-ip-btn"
-                  >
-                    <span>Save IP</span>
-                  </button>
-                  {savedLanIp && (
-                    <button
-                      type="button"
-                      onClick={() => handleSaveLanIp('')}
-                      disabled={bridgeChecking}
-                      className="reports-action-btn secondary"
-                      title="Clear Direct LAN IP and use Windows USB/Spooler printer instead"
-                      id="win-clear-lan-ip-btn"
+                  {isIpSettingsUnlocked ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleSaveLanIp()}
+                        disabled={bridgeChecking}
+                        className="reports-action-btn bluetooth"
+                        id="win-save-lan-ip-btn"
+                      >
+                        <span>Save IP</span>
+                      </button>
+                      {savedLanIp && (
+                        <button
+                          type="button"
+                          onClick={() => handleSaveLanIp('')}
+                          disabled={bridgeChecking}
+                          className="reports-action-btn secondary"
+                          title="Clear Direct LAN IP and use Windows USB/Spooler printer instead"
+                          id="win-clear-lan-ip-btn"
+                        >
+                          <span>Clear</span>
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.25rem',
+                        fontSize: '0.73rem',
+                        fontWeight: 600,
+                        color: '#78716C',
+                        padding: '0 0.35rem'
+                      }}
                     >
-                      <span>Clear</span>
-                    </button>
+                      <Lock size={12} />
+                      <span>Locked</span>
+                    </span>
                   )}
                 </div>
+
+                {isIpSettingsUnlocked && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.73rem', fontWeight: 600, color: '#15803D' }}>
+                    <Unlock size={12} />
+                    <span>IP editing unlocked for this session</span>
+                  </div>
+                )}
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                   <span style={{ fontSize: '0.74rem', fontWeight: 600, opacity: 0.85 }}>Paper Roll &amp; Format:</span>
@@ -1600,7 +1675,7 @@ export default function CafeOrderTaking({
                     </span>
                     <button
                       type="button"
-                      onClick={handleOpenWinPrinterModal}
+                      onClick={() => handleOpenWinPrinterModal({ resetLock: false })}
                       disabled={loadingWinPrinters}
                       className="reports-action-btn secondary"
                       style={{ padding: '0.3rem 0.6rem', fontSize: '0.74rem' }}
@@ -1676,7 +1751,7 @@ export default function CafeOrderTaking({
       {showEpsonSetupModal && (
         <div
           className="receipt-modal-backdrop"
-          onClick={() => setShowEpsonSetupModal(false)}
+          onClick={handleCloseEpsonSetupModal}
           role="dialog"
           aria-modal="true"
           id="pos-epson-setup-modal"
@@ -1694,7 +1769,7 @@ export default function CafeOrderTaking({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowEpsonSetupModal(false)}
+                  onClick={handleCloseEpsonSetupModal}
                   aria-label="Close EPSON setup"
                   style={{ background: 'rgba(255,255,255,0.12)', color: '#FFF', borderRadius: '8px', padding: '0.35rem', flexShrink: 0 }}
                 >
@@ -1722,20 +1797,33 @@ export default function CafeOrderTaking({
                   <span>Download Updated Helper (.cmd)</span>
                 </a>
 
-                <button
-                  type="button"
-                  onClick={handleScanLanPrinters}
-                  disabled={bridgeScanning}
-                  className="reports-action-btn rawbt"
-                  style={{ justifyContent: 'center', padding: '0.55rem 0.85rem' }}
-                  id="pos-scan-lan-btn"
-                >
-                  {bridgeScanning ? <Loader2 size={14} className="spin-slow" /> : <RefreshCw size={14} />}
-                  <span>{bridgeScanning ? 'Scanning...' : 'Scan LAN'}</span>
-                </button>
+                {isIpSettingsUnlocked ? (
+                  <button
+                    type="button"
+                    onClick={handleScanLanPrinters}
+                    disabled={bridgeScanning}
+                    className="reports-action-btn rawbt"
+                    style={{ justifyContent: 'center', padding: '0.55rem 0.85rem' }}
+                    id="pos-scan-lan-btn"
+                  >
+                    {bridgeScanning ? <Loader2 size={14} className="spin-slow" /> : <RefreshCw size={14} />}
+                    <span>{bridgeScanning ? 'Scanning...' : 'Scan LAN'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowIpAuthModal(true)}
+                    className="reports-action-btn secondary"
+                    style={{ justifyContent: 'center', padding: '0.55rem 0.85rem' }}
+                    id="pos-unlock-ip-btn"
+                  >
+                    <Lock size={14} />
+                    <span>Unlock IP (PIN)</span>
+                  </button>
+                )}
               </div>
 
-              {scannedIps.length > 0 && (
+              {isIpSettingsUnlocked && scannedIps.length > 0 && (
                 <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
                   {scannedIps.map((ip) => (
                     <button
@@ -1754,21 +1842,48 @@ export default function CafeOrderTaking({
                 <input
                   type="text"
                   className="pos-note-input"
-                  style={{ flex: 1, margin: 0 }}
-                  placeholder="Printer IP (e.g. 192.168.1.87 or 192.168.192.168)"
-                  value={lanIpInput}
+                  style={{
+                    flex: 1,
+                    margin: 0,
+                    background: isIpSettingsUnlocked ? '#FFF' : '#F3EFE9',
+                    color: isIpSettingsUnlocked ? '#1C1917' : '#78716C'
+                  }}
+                  placeholder="Printer IP (e.g. 192.168.1.51)"
+                  value={isIpSettingsUnlocked ? lanIpInput : (savedLanIp || 'Locked — Enter PIN to set IP')}
+                  readOnly={!isIpSettingsUnlocked}
+                  disabled={!isIpSettingsUnlocked}
                   onChange={(e) => setLanIpInput(e.target.value)}
                   id="pos-epson-lan-ip-input"
                 />
-                <button
-                  type="button"
-                  onClick={() => handleSaveLanIp()}
-                  disabled={bridgeChecking}
-                  className="reports-action-btn bluetooth"
-                  id="pos-save-lan-ip-btn"
-                >
-                  <span>Save IP</span>
-                </button>
+                {isIpSettingsUnlocked ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveLanIp()}
+                      disabled={bridgeChecking}
+                      className="reports-action-btn bluetooth"
+                      id="pos-save-lan-ip-btn"
+                    >
+                      <span>Save IP</span>
+                    </button>
+                    {savedLanIp && (
+                      <button
+                        type="button"
+                        onClick={() => handleSaveLanIp('')}
+                        disabled={bridgeChecking}
+                        className="reports-action-btn secondary"
+                        id="pos-clear-lan-ip-btn"
+                      >
+                        <span>Clear</span>
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.73rem', fontWeight: 600, color: '#78716C' }}>
+                    <Lock size={12} />
+                    <span>Locked</span>
+                  </span>
+                )}
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
@@ -1887,6 +2002,21 @@ export default function CafeOrderTaking({
         cancelLabel="Cancel"
         onSuccess={handleHdAuthSuccess}
         onCancel={() => setShowHdAuthModal(false)}
+      />
+
+      {/* Printer IP Settings PIN Modal */}
+      <StaffAuthModal
+        isOpen={showIpAuthModal}
+        expectedPin={PRINTER_IP_PIN}
+        title="Printer IP Settings Lock"
+        subtitle="Enter PIN to scan or change the LAN Printer IP"
+        cancelLabel="Cancel"
+        submitLabel="Unlock IP Settings"
+        onSuccess={() => {
+          setShowIpAuthModal(false);
+          setIsIpSettingsUnlocked(true);
+        }}
+        onCancel={() => setShowIpAuthModal(false)}
       />
     </div>
   );

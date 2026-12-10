@@ -1194,9 +1194,8 @@ export default function App() {
         <div className="cafe-portal-container reports-container">
           {renderPortalHeader()}
 
-          <MenuManager 
+          <MenuManager
             currentRestaurantId={currentRestaurantId}
-            onBackToKitchen={() => navigateTo(canView('kitchen') ? 'kitchen' : 'pos')}
           />
         </div>
       )}
