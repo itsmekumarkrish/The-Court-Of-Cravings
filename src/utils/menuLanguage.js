@@ -7,10 +7,11 @@ import {
 
 const MENU_LANG_STORAGE_KEY = 'coc_menu_language_v1';
 const MENU_LANG_EVENT = 'coc-menu-language-updated';
-const KANNADA_ENABLED_OUTLET_IDS = new Set(['mysuru-express']);
+const KANNADA_EXCLUDED_OUTLET_IDS = new Set(['court-diyanvi']);
 
 export function isKannadaSupportedOutlet(outletId = '') {
-  return KANNADA_ENABLED_OUTLET_IDS.has(String(outletId || '').trim().toLowerCase());
+  const clean = String(outletId || '').trim().toLowerCase();
+  return Boolean(clean) && !KANNADA_EXCLUDED_OUTLET_IDS.has(clean);
 }
 
 export function normalizeMenuLanguage(lang) {

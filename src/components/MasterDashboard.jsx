@@ -117,9 +117,9 @@ export default function MasterDashboard({
   const [outletGstin, setOutletGstin] = useState('');
   const [outletPin, setOutletPin] = useState('');
   const [outletTakeOrderPin, setOutletTakeOrderPin] = useState(DEFAULT_TAKE_ORDER_PIN);
-  const [outletDefaultView, setOutletDefaultView] = useState('customer');
+  const [outletDefaultView, setOutletDefaultView] = useState('pos');
   const [outletPermissions, setOutletPermissions] = useState(() =>
-    getDefaultOutletPermissions('', 'customer')
+    getDefaultOutletPermissions('__new__', 'pos')
   );
   const [outletLogo, setOutletLogo] = useState('');
   const [outletIsActive, setOutletIsActive] = useState(true);
@@ -456,8 +456,8 @@ export default function MasterDashboard({
     setOutletGstin('');
     setOutletPin('');
     setOutletTakeOrderPin(DEFAULT_TAKE_ORDER_PIN);
-    setOutletDefaultView('customer');
-    setOutletPermissions(getDefaultOutletPermissions('', 'customer'));
+    setOutletDefaultView('pos');
+    setOutletPermissions(getDefaultOutletPermissions('__new__', 'pos'));
     setOutletLogo('');
     setOutletIsActive(true);
     setStarterMenuSourceId('');
@@ -473,7 +473,8 @@ export default function MasterDashboard({
     setOutletPhone(outlet.phone || '');
     setOutletAddress(outlet.address || '');
     setOutletGstin(outlet.gstin || '');
-    const resolvedDefault = outlet.defaultView === 'pos' || outlet.id === 'mysuru-express' ? 'pos' : 'customer';
+    const isNonCoc = Boolean(outlet.id && outlet.id !== 'court-diyanvi');
+    const resolvedDefault = outlet.defaultView === 'pos' || isNonCoc ? 'pos' : 'customer';
     setOutletPin(outlet.staffPin || '');
     setOutletTakeOrderPin(outlet.takeOrderPin || DEFAULT_TAKE_ORDER_PIN);
     setOutletDefaultView(resolvedDefault);
@@ -549,7 +550,7 @@ export default function MasterDashboard({
           staffPin: cleanPin,
           takeOrderPin: cleanTakeOrderPin,
           defaultView: outletDefaultView,
-          permissions: normalizeOutletPermissions(outletPermissions, '', outletDefaultView),
+          permissions: normalizeOutletPermissions(outletPermissions, '__new__', outletDefaultView),
           logo: outletLogo
         });
         if (starterMenuSourceId) {
@@ -1483,7 +1484,7 @@ export default function MasterDashboard({
                       const nextView = e.target.value === 'pos' ? 'pos' : 'customer';
                       setOutletDefaultView(nextView);
                       if (!editingOutlet) {
-                        setOutletPermissions(getDefaultOutletPermissions('', nextView));
+                        setOutletPermissions(getDefaultOutletPermissions('__new__', nextView));
                       }
                     }}
                     aria-label="Default Opening Screen"

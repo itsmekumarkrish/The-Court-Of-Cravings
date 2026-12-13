@@ -26,8 +26,13 @@ export const OUTLET_PERMISSION_VIEWS = [
   { key: 'profile', label: 'Profile & PINs', description: 'Outlet info, logo & PIN settings' }
 ];
 
+function isNonCocOutlet(outletId = '') {
+  const clean = String(outletId || '').trim().toLowerCase();
+  return Boolean(clean) && clean !== 'court-diyanvi';
+}
+
 export function getDefaultOutletPermissions(outletId = '', defaultView = 'customer') {
-  const isPosOutlet = outletId === 'mysuru-express' || defaultView === 'pos';
+  const isPosOutlet = isNonCocOutlet(outletId) || defaultView === 'pos';
   return {
     cashier: {
       pos: true,
@@ -72,7 +77,7 @@ export function canRoleAccessView(outlet, role, view) {
   if (!view || view === 'customer') return true;
   if (role === 'master') return true;
   if (!outlet || (role !== 'admin' && role !== 'cashier')) return false;
-  const defaultView = outlet.defaultView === 'pos' || outlet.id === 'mysuru-express' ? 'pos' : 'customer';
+  const defaultView = outlet.defaultView === 'pos' || isNonCocOutlet(outlet.id) ? 'pos' : 'customer';
   const perms = normalizeOutletPermissions(outlet.permissions, outlet.id, defaultView);
   return Boolean(perms[role]?.[view]);
 }
@@ -164,7 +169,7 @@ function normalizeOutletsMap(raw) {
     if (key === PRIMARY_OUTLET.id || !val || typeof val !== 'object') return;
     const outletId = val.id || key;
     const resolvedDefaultView =
-      val.defaultView === 'pos' || outletId === 'mysuru-express' || key === 'mysuru-express'
+      val.defaultView === 'pos' || isNonCocOutlet(outletId)
         ? 'pos'
         : 'customer';
     list.push({
@@ -237,7 +242,7 @@ export function getDefaultOutletView(outletId) {
   if (!outletId) return 'customer';
   const all = getOutlets({ includeInactive: true });
   const matched = all.find(o => o.id === outletId);
-  if (matched?.defaultView === 'pos' || outletId === 'mysuru-express') {
+  if (matched?.defaultView === 'pos' || isNonCocOutlet(outletId)) {
     return 'pos';
   }
   return 'customer';
@@ -386,7 +391,7 @@ export async function createOutlet({
   gstin = '',
   staffPin = '1234',
   takeOrderPin = DEFAULT_TAKE_ORDER_PIN,
-  defaultView = 'customer',
+  defaultView = 'pos',
   permissions = null,
   logo = '',
   currency = '₹'
@@ -399,7 +404,7 @@ export async function createOutlet({
   if (cleanTakeOrderPin.length < 4) throw new Error('Cashier PIN must be at least 4 digits.');
 
   const id = slugifyOutletId(cleanName);
-  const resolvedDefaultView = defaultView === 'pos' ? 'pos' : 'customer';
+  const resolvedDefaultView = defaultView === 'customer' ? 'customer' : 'pos';
   const newOutlet = {
     id,
     name: cleanName,
@@ -447,7 +452,7 @@ export async function updateOutlet(outletId, patch) {
 
   const resolvedDefaultView = patch.defaultView !== undefined
     ? (patch.defaultView === 'pos' ? 'pos' : 'customer')
-    : (existing.defaultView === 'pos' || outletId === 'mysuru-express' ? 'pos' : 'customer');
+    : (existing.defaultView === 'pos' || isNonCocOutlet(outletId) ? 'pos' : 'customer');
   const resolvedPermissions = normalizeOutletPermissions(
     patch.permissions !== undefined ? patch.permissions : existing.permissions,
     outletId,

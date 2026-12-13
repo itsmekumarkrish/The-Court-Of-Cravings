@@ -758,7 +758,7 @@ export default function App() {
   };
 
   const renderDesktopNavButtons = () => {
-    const isMysuruExpress = currentRestaurantId === 'mysuru-express';
+    const supportsDeliveryNav = Boolean(currentRestaurantId) && currentRestaurantId !== 'court-diyanvi';
     const navItems = [
       {
         view: 'pos',
@@ -767,7 +767,7 @@ export default function App() {
         title: 'Counter POS • Order Taking & Billing',
         primary: activeOutlet.defaultView === 'pos' && activeView === 'kitchen' && !isCafeAuthenticated
       },
-      ...(isMysuruExpress ? [{
+      ...(supportsDeliveryNav ? [{
         view: 'delivery',
         label: 'Swiggy / Zomato',
         icon: Bike,
@@ -779,8 +779,7 @@ export default function App() {
         view: 'kitchen',
         label: 'Kitchen',
         icon: ChefHat,
-        title: 'Live Kitchen Feed',
-        primary: activeView === 'pos' && !isCafeAuthenticated
+        title: 'Live Kitchen Feed'
       },
       {
         view: 'reports',
@@ -923,9 +922,9 @@ export default function App() {
           {renderDesktopNavButtons()}
         </div>
 
-        {/* Mobile Header Quick Icon (Icon Only on Mysuru Express) + 3-Line Menu Trigger */}
+        {/* Mobile Header Quick Icon (Icon Only on non-COC Outlets) + 3-Line Menu Trigger */}
         <div className="mobile-header-right">
-          {currentRestaurantId === 'mysuru-express' && Boolean(currentRole) && (
+          {currentRestaurantId !== 'court-diyanvi' && Boolean(currentRole) && (
             <div className="mobile-header-icon-actions">
               <button
                 type="button"
