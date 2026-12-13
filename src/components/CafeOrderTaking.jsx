@@ -749,19 +749,17 @@ export default function CafeOrderTaking({
 
   return (
     <div className="pos-page-wrapper">
-      {/* Clean White Counter POS Toolbar (No duplicate dark header or redundant nav buttons) */}
-      <div className="reports-toolbar-card pos-toolbar-card">
-        <div className="pos-toolbar-title-group">
-          <h2 className="reports-headline">Counter Order Taking & Billing</h2>
-          <p className="reports-subhead">
-            {autoPrintEnabled
-              ? 'Tap items → Bill → Choose Online or Cash → Auto-Print Receipt'
-              : 'Tap items → Bill → Choose Online or Cash → Record Order Instantly (Auto-Print OFF)'}
-            {pendingSyncCount > 0
-              ? ` • ${pendingSyncCount} offline bill${pendingSyncCount > 1 ? 's' : ''} queued (will sync when online)`
-              : ''}
-          </p>
-        </div>
+      {/* Compact White Counter POS Controls Strip */}
+      <div
+        className={`reports-toolbar-card pos-toolbar-card${pendingSyncCount > 0 ? ' has-pending-sync' : ''}`}
+      >
+        {pendingSyncCount > 0 && (
+          <div className="pos-pending-sync-pill">
+            <span>
+              {pendingSyncCount} offline bill{pendingSyncCount > 1 ? 's' : ''} queued (will sync when online)
+            </span>
+          </div>
+        )}
 
         <div className="reports-toolbar-actions">
           {supportsKannada && <MenuLanguageToggle idPrefix="pos" />}
