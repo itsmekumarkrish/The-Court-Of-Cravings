@@ -7,6 +7,7 @@ import SalesReport from './components/SalesReport';
 import StatementPage from './components/StatementPage';
 import MenuManager from './components/MenuManager';
 import CafeOrderTaking from './components/CafeOrderTaking';
+import DeliveryOrderTaking from './components/DeliveryOrderTaking';
 import MasterDashboard from './components/MasterDashboard';
 import MasterAuthModal from './components/MasterAuthModal';
 import OutletProfile from './components/OutletProfile';
@@ -88,6 +89,7 @@ const isMasterHubHost = () => {
 
 const isStaffRouteTarget = (viewParam, path) => Boolean(
   viewParam === 'pos' || viewParam === 'counter' || viewParam === 'billing' || path.includes('/pos') ||
+  viewParam === 'delivery' || viewParam === 'swiggy' || viewParam === 'zomato' || path.includes('/delivery') ||
   viewParam === 'desk' || viewParam === 'split' || path.includes('/desk') ||
   viewParam === 'kitchen' || viewParam === 'dashboard' || path.includes('/kitchen') ||
   viewParam === 'admin' || viewParam === 'owner' || path.includes('/admin') ||
@@ -165,6 +167,7 @@ const createMonogramFavicon = (name = 'MC') => {
 const PORTAL_VIEW_META = {
   kitchen: { subtitle: 'Kitchen Dashboard' },
   pos: { subtitle: 'Counter POS • Order Taking & Billing' },
+  delivery: { subtitle: 'Swiggy & Zomato • Live Order Hub' },
   desk: { subtitle: 'Counter Desk • Take Order & Kitchen View' },
   reports: { subtitle: 'Sales, Revenue & Orders Audit Report' },
   statement: { subtitle: 'Daily Settlement & Sales Statement' },
@@ -174,6 +177,7 @@ const PORTAL_VIEW_META = {
 };
 
 const resolveViewKeyFromUrl = (viewParam, path, defaultView = 'customer') => {
+  if (viewParam === 'delivery' || viewParam === 'swiggy' || viewParam === 'zomato' || path.includes('/delivery')) return 'delivery';
   if (viewParam === 'desk' || viewParam === 'split' || path.includes('/desk')) return 'desk';
   if (viewParam === 'pos' || viewParam === 'counter' || viewParam === 'billing' || path.includes('/pos')) return 'pos';
   if (viewParam === 'kitchen' || viewParam === 'dashboard' || path.includes('/kitchen')) return 'kitchen';
@@ -758,22 +762,21 @@ export default function App() {
   };
 
   const renderDesktopNavButtons = () => {
-    const supportsDeliveryNav = Boolean(currentRestaurantId) && currentRestaurantId !== 'court-diyanvi';
+    const supportsDeliveryHub = Boolean(currentRestaurantId) && currentRestaurantId !== 'court-diyanvi';
     const navItems = [
       {
         view: 'pos',
         label: 'Take Order',
         icon: ShoppingBag,
         title: 'Counter POS • Order Taking & Billing',
-        primary: activeOutlet.defaultView === 'pos' && activeView === 'kitchen' && !isCafeAuthenticated
+        primary: (activeOutlet.defaultView === 'pos' && activeView === 'kitchen' && !isCafeAuthenticated) || activeView === 'delivery'
       },
-      ...(supportsDeliveryNav ? [{
+      ...(supportsDeliveryHub ? [{
         view: 'delivery',
         label: 'Swiggy / Zomato',
         icon: Bike,
-        title: 'Swiggy / Zomato • Coming Soon',
-        deliveryNav: true,
-        inactive: true
+        title: 'Swiggy & Zomato • Live Order Dashboard',
+        deliveryNav: true
       }] : []),
       {
         view: 'kitchen',
@@ -811,7 +814,7 @@ export default function App() {
         icon: Store,
         title: 'Outlet Profile & Password Settings'
       }
-    ].filter((item) => item.inactive || (item.view !== activeView && canView(item.view)));
+    ].filter((item) => item.view !== activeView && canView(item.view));
 
     return (
       <>
@@ -822,10 +825,7 @@ export default function App() {
               key={item.view}
               type="button"
               className={`btn-admin-nav ${item.primary ? 'primary' : ''} ${item.deliveryNav ? 'delivery-nav-btn' : ''}`}
-              onClick={() => {
-                if (!item.inactive) navigateTo(item.view);
-              }}
-              aria-disabled={item.inactive ? 'true' : undefined}
+              onClick={() => navigateTo(item.view)}
               title={item.title}
               id={item.deliveryNav ? 'nav-delivery-btn' : undefined}
             >
@@ -926,17 +926,30 @@ export default function App() {
         <div className="mobile-header-right">
           {currentRestaurantId !== 'court-diyanvi' && Boolean(currentRole) && (
             <div className="mobile-header-icon-actions">
-              <button
-                type="button"
-                className="mobile-header-icon-btn delivery"
-                onClick={(e) => e.preventDefault()}
-                aria-disabled="true"
-                aria-label="Swiggy / Zomato"
-                title="Swiggy / Zomato • Coming Soon"
-                id="mobile-header-delivery-icon-btn"
-              >
-                <Bike size={19} />
-              </button>
+              {activeView === 'delivery' && canView('pos') && (
+                <button
+                  type="button"
+                  className="mobile-header-icon-btn"
+                  onClick={() => navigateTo('pos')}
+                  aria-label="Counter POS"
+                  title="Switch to Counter POS"
+                  id="mobile-header-pos-icon-btn"
+                >
+                  <ShoppingBag size={18} />
+                </button>
+              )}
+              {activeView === 'pos' && canView('delivery') && (
+                <button
+                  type="button"
+                  className="mobile-header-icon-btn delivery"
+                  onClick={() => navigateTo('delivery')}
+                  aria-label="Swiggy / Zomato"
+                  title="Open Swiggy / Zomato Dashboard"
+                  id="mobile-header-delivery-icon-btn"
+                >
+                  <Bike size={19} />
+                </button>
+              )}
             </div>
           )}
 
@@ -1115,6 +1128,19 @@ export default function App() {
           {renderPortalHeader()}
 
           <CafeOrderTaking 
+            currentRestaurantId={currentRestaurantId}
+          />
+        </div>
+      )}
+
+      {/* ====================================================================
+          2B-2. SWIGGY / ZOMATO PETPOOJA-STYLE ONLINE ORDER DASHBOARD (?view=delivery)
+          ==================================================================== */}
+      {activeView === 'delivery' && canView('delivery') && (
+        <div className="cafe-portal-container reports-container">
+          {renderPortalHeader()}
+
+          <DeliveryOrderTaking
             currentRestaurantId={currentRestaurantId}
           />
         </div>
@@ -1412,6 +1438,30 @@ export default function App() {
                     </button>
                   )}
 
+                  {currentRestaurantId !== 'court-diyanvi' && canView('delivery') && (
+                    <button
+                      type="button"
+                      className={`mobile-drawer-item ${activeView === 'delivery' ? 'active' : ''}`}
+                      onClick={() => navigateTo('delivery')}
+                      id="mobile-drawer-delivery-btn"
+                    >
+                      <div className="mobile-drawer-item-left">
+                        <span className="mobile-drawer-icon">
+                          <Bike size={16} />
+                        </span>
+                        <div className="mobile-drawer-text">
+                          <strong>Swiggy / Zomato</strong>
+                          <span>Live Order Hub</span>
+                        </div>
+                      </div>
+                      {activeView === 'delivery' ? (
+                        <span className="mobile-drawer-badge">ACTIVE</span>
+                      ) : (
+                        <ChevronRight size={15} style={{ opacity: 0.55, flexShrink: 0 }} />
+                      )}
+                    </button>
+                  )}
+
                   {canView('kitchen') && (
                     <button
                       type="button"
@@ -1654,7 +1704,11 @@ export default function App() {
                       if (isSyncingApp) return;
                       setIsSyncingApp(true);
                       setIsMobileMenuOpen(false);
-                      await syncAppAndCloudData();
+                      try {
+                        await syncAppAndCloudData();
+                      } finally {
+                        setIsSyncingApp(false);
+                      }
                     }}
                     id="mobile-drawer-sync-app-btn"
                   >

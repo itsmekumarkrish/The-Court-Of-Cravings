@@ -7,6 +7,14 @@ import { getOutletById } from '../services/outletService';
 import {
   getAllOrders, subscribeToOrders, syncOrdersFromCloud, isHDOrder
 } from '../services/orderService';
+import {
+  getLocalDeliveryOrders,
+  subscribeToLocalDelivery,
+  syncDeliveryOrdersFromCloud,
+  getOrderPaymentChannel,
+  getOrderPaymentLabel,
+  isDeliveryOrder
+} from '../services/deliverySandboxService';
 import ReceiptModal from './ReceiptModal';
 
 function formatTime(dateStr) {
@@ -41,6 +49,7 @@ export default function StatementPage({
   onBackToReports
 }) {
   const [orders, setOrders] = useState(() => getAllOrders(currentRestaurantId));
+  const [deliveryOrders, setDeliveryOrders] = useState(() => getLocalDeliveryOrders(currentRestaurantId));
   const [reportMode, setReportMode] = useState('regular'); // 'regular' | 'hd'
   const [statementMonth, setStatementMonth] = useState(() => getCurrentMonthKey());
   const [expandedDayKey, setExpandedDayKey] = useState(null);
@@ -53,17 +62,47 @@ export default function StatementPage({
   }, [currentRestaurantId]);
 
   useEffect(() => {
-    const unsubscribe = subscribeToOrders((newOrders) => {
+    const unsubscribePos = subscribeToOrders((newOrders) => {
       setOrders(newOrders);
     }, currentRestaurantId);
-    return () => unsubscribe();
+    const unsubscribeDelivery = subscribeToLocalDelivery(currentRestaurantId, ({ orders: nextDelivery }) => {
+      if (Array.isArray(nextDelivery)) {
+        setDeliveryOrders(nextDelivery);
+      }
+    });
+    return () => {
+      unsubscribePos();
+      unsubscribeDelivery();
+    };
   }, [currentRestaurantId]);
 
+  const validDeliveryOrders = useMemo(() => {
+    return deliveryOrders.filter(o => !o.isSampleDemo && o.status !== 'cancelled');
+  }, [deliveryOrders]);
+
+  const showDeliveryChannels = useMemo(() => {
+    return reportMode === 'regular' && (restaurant.id !== 'court-diyanvi' || validDeliveryOrders.length > 0);
+  }, [reportMode, restaurant.id, validDeliveryOrders.length]);
+
+  const combinedOrders = useMemo(() => {
+    if (reportMode === 'hd') return orders;
+    const seen = new Set();
+    const merged = [];
+    for (const o of [...orders, ...validDeliveryOrders]) {
+      const key = `${isDeliveryOrder(o) ? 'dlv' : 'pos'}-${o.id}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(o);
+      }
+    }
+    return merged;
+  }, [orders, validDeliveryOrders, reportMode]);
+
   const modeOrders = useMemo(() => {
-    return orders
+    return combinedOrders
       .filter(o => o.restaurantId === restaurant.id)
       .filter(o => (reportMode === 'hd' ? isHDOrder(o) : !isHDOrder(o)));
-  }, [orders, restaurant.id, reportMode]);
+  }, [combinedOrders, restaurant.id, reportMode]);
 
   const hdOrdersCount = useMemo(() => {
     return orders.filter(o => o.restaurantId === restaurant.id && isHDOrder(o)).length;
@@ -106,15 +145,20 @@ export default function StatementPage({
           totalAmount: 0,
           cashRevenue: 0,
           upiRevenue: 0,
+          swiggyRevenue: 0,
+          zomatoRevenue: 0,
           unmarkedRevenue: 0,
           orders: []
         };
       }
       const entry = dayMap[dayKey];
       const amt = Number(o.totalAmount) || 0;
+      const channel = getOrderPaymentChannel(o);
       entry.totalAmount += amt;
-      if (o.paymentMethod === 'cash') entry.cashRevenue += amt;
-      else if (o.paymentMethod === 'upi') entry.upiRevenue += amt;
+      if (channel === 'cash') entry.cashRevenue += amt;
+      else if (channel === 'upi') entry.upiRevenue += amt;
+      else if (channel === 'swiggy') entry.swiggyRevenue += amt;
+      else if (channel === 'zomato') entry.zomatoRevenue += amt;
       else entry.unmarkedRevenue += amt;
       if (new Date(o.createdAt) > new Date(entry.latestCreatedAt)) {
         entry.latestCreatedAt = o.createdAt;
@@ -131,30 +175,39 @@ export default function StatementPage({
         acc.totalRevenue += day.totalAmount;
         acc.cashRevenue += day.cashRevenue;
         acc.upiRevenue += day.upiRevenue;
+        acc.swiggyRevenue += day.swiggyRevenue;
+        acc.zomatoRevenue += day.zomatoRevenue;
         acc.totalOrders += day.orders.length;
         return acc;
       },
-      { totalRevenue: 0, cashRevenue: 0, upiRevenue: 0, totalOrders: 0 }
+      { totalRevenue: 0, cashRevenue: 0, upiRevenue: 0, swiggyRevenue: 0, zomatoRevenue: 0, totalOrders: 0 }
     );
   }, [dailyStatementRows]);
 
   const handleRefresh = async () => {
     if (isRefreshing) return;
     setIsRefreshing(true);
-    const fresh = await syncOrdersFromCloud(currentRestaurantId);
-    setOrders(fresh);
+    const [freshPos, freshDelivery] = await Promise.all([
+      syncOrdersFromCloud(currentRestaurantId),
+      syncDeliveryOrdersFromCloud(currentRestaurantId)
+    ]);
+    setOrders(freshPos);
+    setDeliveryOrders(freshDelivery);
     setTimeout(() => setIsRefreshing(false), 500);
   };
 
   const handleDownloadStatementCSV = () => {
     setIsExporting(true);
     try {
-      const headers = ['Date', 'Orders Count', 'Cash Sales (INR)', 'Online UPI Sales (INR)', 'Unmarked Sales (INR)', 'Total Day Revenue (INR)', 'Last Order Time'];
+      const headers = showDeliveryChannels
+        ? ['Date', 'Orders Count', 'Cash Sales (INR)', 'Online UPI Sales (INR)', 'Swiggy Sales (INR)', 'Zomato Sales (INR)', 'Unmarked Sales (INR)', 'Total Day Revenue (INR)', 'Last Order Time']
+        : ['Date', 'Orders Count', 'Cash Sales (INR)', 'Online UPI Sales (INR)', 'Unmarked Sales (INR)', 'Total Day Revenue (INR)', 'Last Order Time'];
       const rows = dailyStatementRows.map(day => [
         `"${day.fullDate}"`,
         day.orders.length,
         day.cashRevenue,
         day.upiRevenue,
+        ...(showDeliveryChannels ? [day.swiggyRevenue, day.zomatoRevenue] : []),
         day.unmarkedRevenue,
         day.totalAmount,
         `"${formatTime(day.latestCreatedAt)}"`
@@ -169,6 +222,10 @@ export default function StatementPage({
         `"Total Revenue (INR):",${summary.totalRevenue}`,
         `"Cash Sales (INR):",${summary.cashRevenue}`,
         `"Online UPI Sales (INR):",${summary.upiRevenue}`,
+        ...(showDeliveryChannels ? [
+          `"Swiggy Sales (INR):",${summary.swiggyRevenue}`,
+          `"Zomato Sales (INR):",${summary.zomatoRevenue}`
+        ] : []),
         `""`,
         headers.join(',')
       ];
@@ -258,7 +315,7 @@ export default function StatementPage({
       </div>
 
       {/* Compact Statement Month Summary Strip */}
-      <div className="statement-summary-strip">
+      <div className={`statement-summary-strip ${showDeliveryChannels ? 'with-aggregators' : ''}`}>
         <div className="statement-summary-cell">
           <span>TOTAL ({dailyStatementRows.length} {dailyStatementRows.length === 1 ? 'DAY' : 'DAYS'})</span>
           <strong>₹{summary.totalRevenue.toLocaleString('en-IN')}</strong>
@@ -271,6 +328,18 @@ export default function StatementPage({
           <span>ONLINE (UPI)</span>
           <strong style={{ color: '#1D4ED8' }}>₹{summary.upiRevenue.toLocaleString('en-IN')}</strong>
         </div>
+        {showDeliveryChannels && (
+          <>
+            <div className="statement-summary-cell">
+              <span>SWIGGY</span>
+              <strong style={{ color: '#EA580C' }}>₹{summary.swiggyRevenue.toLocaleString('en-IN')}</strong>
+            </div>
+            <div className="statement-summary-cell">
+              <span>ZOMATO</span>
+              <strong style={{ color: '#DC2626' }}>₹{summary.zomatoRevenue.toLocaleString('en-IN')}</strong>
+            </div>
+          </>
+        )}
         <div className="statement-summary-cell">
           <span>ORDERS</span>
           <strong>{summary.totalOrders}</strong>
@@ -346,6 +415,9 @@ export default function StatementPage({
                         <strong>{day.fullDate}</strong>
                         <span className="statement-day-sub">
                           {day.orders.length} {day.orders.length === 1 ? 'Order' : 'Orders'} • Cash ₹{day.cashRevenue.toLocaleString('en-IN')} • Online ₹{day.upiRevenue.toLocaleString('en-IN')}
+                          {showDeliveryChannels && (day.swiggyRevenue > 0 || day.zomatoRevenue > 0)
+                            ? ` • Swiggy ₹${day.swiggyRevenue.toLocaleString('en-IN')} • Zomato ₹${day.zomatoRevenue.toLocaleString('en-IN')}`
+                            : ''}
                         </span>
                         <span className="statement-day-meta">
                           Last order at {formatTime(day.latestCreatedAt)}
@@ -368,14 +440,14 @@ export default function StatementPage({
                   {isExpanded && (
                     <div className="statement-day-details">
                       {day.orders.map(order => (
-                        <div key={order.id} className="statement-order-line">
+                        <div key={`${isDeliveryOrder(order) ? 'dlv' : 'pos'}-${order.id}`} className="statement-order-line">
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', minWidth: 0 }}>
                             <strong className="table-token-badge">{order.id}</strong>
                             <span style={{ fontSize: '0.72rem', color: '#57534E', fontWeight: '600' }}>
                               {formatTime(order.createdAt)}
                             </span>
-                            <span className={`ledger-pay-badge ${order.paymentMethod || 'unmarked'}`}>
-                              {order.paymentMethod === 'cash' ? 'CASH' : order.paymentMethod === 'upi' ? 'UPI' : 'UNMARKED'}
+                            <span className={`ledger-pay-badge ${getOrderPaymentChannel(order)}`}>
+                              {getOrderPaymentLabel(order)}
                             </span>
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexShrink: 0 }}>
@@ -403,10 +475,13 @@ export default function StatementPage({
 
       {receiptOrder && (
         <ReceiptModal
-          order={orders.find(o => o.id === receiptOrder.id) || receiptOrder}
+          order={combinedOrders.find(o => o.id === receiptOrder.id && isDeliveryOrder(o) === isDeliveryOrder(receiptOrder)) || receiptOrder}
           restaurant={restaurant}
           onClose={() => setReceiptOrder(null)}
-          onOrderUpdated={() => setOrders(getAllOrders(currentRestaurantId))}
+          onOrderUpdated={() => {
+            setOrders(getAllOrders(currentRestaurantId));
+            setDeliveryOrders(getLocalDeliveryOrders(currentRestaurantId));
+          }}
         />
       )}
     </div>

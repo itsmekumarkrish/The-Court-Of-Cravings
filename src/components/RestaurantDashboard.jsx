@@ -171,7 +171,7 @@ export default function RestaurantDashboard({
   const cafeOrders = useMemo(() => {
     return orders
       .filter(o => o.restaurantId === restaurant.id && !o.dismissedFromKitchen && !isHDOrder(o))
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
   }, [orders, restaurant.id]);
 
   // Balanced shortest-column masonry so tall orders never leave black gaps beside short cards
@@ -285,10 +285,16 @@ export default function RestaurantDashboard({
       setSyncStatus(status);
     });
 
-    // 2. High-frequency 2-second local heartbeat
+    // 2. Lightweight local heartbeat (O(1) reference/signature check, never serializing megabytes every 2s)
+    const getOrdersSignature = (list) => {
+      if (!Array.isArray(list)) return '0';
+      const head = list.slice(0, 12).map(o => `${o.id}:${o.status}:${o.paymentMethod || ''}:${o.dismissedFromKitchen ? 1 : 0}`).join('|');
+      return `${list.length}#${head}`;
+    };
+
     const interval = setInterval(() => {
       const fresh = getAllOrders(currentRestaurantId);
-      if (JSON.stringify(fresh) !== JSON.stringify(ordersRef.current)) {
+      if (fresh !== ordersRef.current && getOrdersSignature(fresh) !== getOrdersSignature(ordersRef.current)) {
         handleNewData(fresh);
       }
     }, 2000);

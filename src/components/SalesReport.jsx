@@ -3,10 +3,19 @@ import {
   Download, Printer, RefreshCw, 
   Calendar, FileSpreadsheet, Search, CheckCircle2, Clock, Trash2,
   X, Bluetooth, AlertCircle, Loader2, TrendingUp, CalendarDays, Building2,
-  Banknote, Smartphone
+  Banknote, Smartphone, Bike
 } from 'lucide-react';
 import { getOutletById } from '../services/outletService';
 import { getAllOrders, subscribeToOrders, deleteOrder, syncOrdersFromCloud, isHDOrder } from '../services/orderService';
+import {
+  getLocalDeliveryOrders,
+  subscribeToLocalDelivery,
+  deleteLocalDeliveryOrder,
+  syncDeliveryOrdersFromCloud,
+  getOrderPaymentChannel,
+  getOrderPaymentLabel,
+  isDeliveryOrder
+} from '../services/deliverySandboxService';
 import { printBusinessReportToThermalPrinter } from '../services/thermalPrinterService';
 import ReceiptModal from './ReceiptModal';
 
@@ -69,19 +78,24 @@ function filterOrders(orders, restaurantId, dateRange, customFrom, customTo, rep
       }
       return true; // 'all'
     })
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    .sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
 }
 
 export default function SalesReport({ 
   currentRestaurantId = 'court-diyanvi'
 }) {
   const [orders, setOrders] = useState(() => getAllOrders(currentRestaurantId));
+  const [deliveryOrders, setDeliveryOrders] = useState(() => getLocalDeliveryOrders(currentRestaurantId));
   const [reportMode, setReportMode] = useState('regular'); // 'regular' | 'hd'
-  const [dateRange, setDateRange] = useState('all'); // 'today' | 'yesterday' | 'week' | 'month' | 'all' | 'custom'
+  const [dateRange, setDateRange] = useState('today'); // 'today' | 'yesterday' | 'week' | 'month' | 'all' | 'custom'
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('all'); // 'all' | 'cash' | 'upi' | 'unmarked'
+  const [visibleLimit, setVisibleLimit] = useState(60);
+  const [isMobileViewport, setIsMobileViewport] = useState(() => (
+    typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 720px)').matches : false
+  ));
   const [chartView, setChartView] = useState('split'); // 'split' | 'total'
   const [isExporting, setIsExporting] = useState(false);
   const [isPrintingThermal, setIsPrintingThermal] = useState(false);
@@ -96,24 +110,66 @@ export default function SalesReport({
     return getOutletById(currentRestaurantId);
   }, [currentRestaurantId]);
 
-  // Subscribe to live order updates so reports stay 100% in sync
+  // Subscribe to live order updates (Counter POS + Swiggy / Zomato) so reports stay 100% in sync
   useEffect(() => {
-    const unsubscribe = subscribeToOrders((newOrders) => {
+    const unsubscribePos = subscribeToOrders((newOrders) => {
       setOrders(newOrders);
     }, currentRestaurantId);
-    return () => unsubscribe();
+    const unsubscribeDelivery = subscribeToLocalDelivery(currentRestaurantId, ({ orders: nextDelivery }) => {
+      if (Array.isArray(nextDelivery)) {
+        setDeliveryOrders(nextDelivery);
+      }
+    });
+    return () => {
+      unsubscribePos();
+      unsubscribeDelivery();
+    };
   }, [currentRestaurantId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const mq = window.matchMedia('(max-width: 720px)');
+    const onChange = (e) => setIsMobileViewport(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   // Refresh orders from Firebase Cloud RTDB
   const refreshData = async () => {
-    const fresh = await syncOrdersFromCloud(currentRestaurantId);
-    setOrders(fresh);
+    const [freshPos, freshDelivery] = await Promise.all([
+      syncOrdersFromCloud(currentRestaurantId),
+      syncDeliveryOrdersFromCloud(currentRestaurantId)
+    ]);
+    setOrders(freshPos);
+    setDeliveryOrders(freshDelivery);
   };
+
+  const validDeliveryOrders = useMemo(() => {
+    return deliveryOrders.filter(o => !o.isSampleDemo && o.status !== 'cancelled');
+  }, [deliveryOrders]);
+
+  const combinedOrders = useMemo(() => {
+    if (reportMode === 'hd') return orders;
+    const seen = new Set();
+    const merged = [];
+    for (const o of [...orders, ...validDeliveryOrders]) {
+      const key = `${isDeliveryOrder(o) ? 'dlv' : 'pos'}-${o.id}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(o);
+      }
+    }
+    return merged;
+  }, [orders, validDeliveryOrders, reportMode]);
 
   // Filter orders by restaurant, mode (Regular vs COC HD), and selected date range
   const filteredOrders = useMemo(() => {
-    return filterOrders(orders, restaurant.id, dateRange, customFrom, customTo, reportMode);
-  }, [orders, restaurant.id, dateRange, customFrom, customTo, reportMode]);
+    return filterOrders(combinedOrders, restaurant.id, dateRange, customFrom, customTo, reportMode);
+  }, [combinedOrders, restaurant.id, dateRange, customFrom, customTo, reportMode]);
+
+  const showDeliveryChannels = useMemo(() => {
+    return reportMode === 'regular' && (restaurant.id !== 'court-diyanvi' || validDeliveryOrders.length > 0);
+  }, [reportMode, restaurant.id, validDeliveryOrders.length]);
 
   const hdOrdersCount = useMemo(() => {
     return orders.filter(o => o.restaurantId === restaurant.id && isHDOrder(o)).length;
@@ -122,16 +178,19 @@ export default function SalesReport({
   // Search & Payment Mode filtered orders
   const displayOrders = useMemo(() => {
     return filteredOrders.filter(o => {
-      if (paymentFilter === 'cash' && o.paymentMethod !== 'cash') return false;
-      if (paymentFilter === 'upi' && o.paymentMethod !== 'upi') return false;
-      if (paymentFilter === 'unmarked' && (o.paymentMethod === 'cash' || o.paymentMethod === 'upi')) return false;
+      const channel = getOrderPaymentChannel(o);
+      if (paymentFilter === 'cash' && channel !== 'cash') return false;
+      if (paymentFilter === 'upi' && channel !== 'upi') return false;
+      if (paymentFilter === 'swiggy' && channel !== 'swiggy') return false;
+      if (paymentFilter === 'zomato' && channel !== 'zomato') return false;
+      if (paymentFilter === 'unmarked' && channel !== 'unmarked') return false;
 
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase();
-      const matchToken = String(o.id).toLowerCase().includes(q);
+      const matchToken = String(o.id).toLowerCase().includes(q) || String(o.platformOrderId || '').toLowerCase().includes(q);
       const matchItem = (o.items || []).some(item => item.name.toLowerCase().includes(q));
       const matchStatus = (o.status || '').toLowerCase().includes(q);
-      const matchPay = (o.paymentMethod || 'unmarked').toLowerCase().includes(q);
+      const matchPay = getOrderPaymentLabel(o).toLowerCase().includes(q);
       return matchToken || matchItem || matchStatus || matchPay;
     });
   }, [filteredOrders, searchQuery, paymentFilter]);
@@ -141,24 +200,29 @@ export default function SalesReport({
     let completedCount = 0;
     let cashRevenue = 0;
     let upiRevenue = 0;
+    let swiggyRevenue = 0;
+    let zomatoRevenue = 0;
     let totalItems = 0;
     let totalRevenue = 0;
 
     for (const o of displayOrders) {
       const amt = Number(o.totalAmount) || 0;
+      const channel = getOrderPaymentChannel(o);
       totalRevenue += amt;
       if (o.status === 'completed') completedCount += 1;
-      if (o.paymentMethod === 'cash') cashRevenue += amt;
-      else if (o.paymentMethod === 'upi') upiRevenue += amt;
+      if (channel === 'cash') cashRevenue += amt;
+      else if (channel === 'upi') upiRevenue += amt;
+      else if (channel === 'swiggy') swiggyRevenue += amt;
+      else if (channel === 'zomato') zomatoRevenue += amt;
       for (const item of o.items || []) {
         totalItems += item.quantity || 1;
       }
     }
 
-    return { completedCount, cashRevenue, upiRevenue, totalItems, totalRevenue };
+    return { completedCount, cashRevenue, upiRevenue, swiggyRevenue, zomatoRevenue, totalItems, totalRevenue };
   }, [displayOrders]);
 
-  // Summary Metrics (including Cash vs UPI breakdown)
+  // Summary Metrics (including Cash, UPI, Swiggy & Zomato breakdown)
   const metrics = useMemo(() => {
     const totalOrders = filteredOrders.length;
     const totalRevenue = filteredOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
@@ -169,20 +233,29 @@ export default function SalesReport({
     const newCount = filteredOrders.filter(o => o.status === 'new').length;
     const readyCount = filteredOrders.filter(o => o.status === 'ready').length;
 
-    const cashOrdersList = filteredOrders.filter(o => o.paymentMethod === 'cash');
-    const upiOrdersList = filteredOrders.filter(o => o.paymentMethod === 'upi');
-    const unmarkedOrdersList = filteredOrders.filter(o => o.paymentMethod !== 'cash' && o.paymentMethod !== 'upi');
+    const cashOrdersList = filteredOrders.filter(o => getOrderPaymentChannel(o) === 'cash');
+    const upiOrdersList = filteredOrders.filter(o => getOrderPaymentChannel(o) === 'upi');
+    const swiggyOrdersList = filteredOrders.filter(o => getOrderPaymentChannel(o) === 'swiggy');
+    const zomatoOrdersList = filteredOrders.filter(o => getOrderPaymentChannel(o) === 'zomato');
+    const unmarkedOrdersList = filteredOrders.filter(o => getOrderPaymentChannel(o) === 'unmarked');
 
     const cashCount = cashOrdersList.length;
     const cashRevenue = cashOrdersList.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
     const upiCount = upiOrdersList.length;
     const upiRevenue = upiOrdersList.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+    const swiggyCount = swiggyOrdersList.length;
+    const swiggyRevenue = swiggyOrdersList.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+    const zomatoCount = zomatoOrdersList.length;
+    const zomatoRevenue = zomatoOrdersList.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
     const unmarkedCount = unmarkedOrdersList.length;
     const unmarkedRevenue = unmarkedOrdersList.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
 
-    const recordedRevenue = cashRevenue + upiRevenue;
+    const recordedRevenue = cashRevenue + upiRevenue + swiggyRevenue + zomatoRevenue;
     const cashSharePct = recordedRevenue > 0 ? Math.round((cashRevenue / recordedRevenue) * 100) : 0;
-    const upiSharePct = recordedRevenue > 0 ? 100 - cashSharePct : 0;
+    const swiggySharePct = recordedRevenue > 0 ? Math.round((swiggyRevenue / recordedRevenue) * 100) : 0;
+    const zomatoSharePct = recordedRevenue > 0 ? Math.round((zomatoRevenue / recordedRevenue) * 100) : 0;
+    const upiSharePct = recordedRevenue > 0 ? Math.max(0, 100 - cashSharePct - swiggySharePct - zomatoSharePct) : 0;
+    const digitalSharePct = recordedRevenue > 0 ? Math.max(0, 100 - cashSharePct) : 0;
 
     // Item-level popularity
     const itemMap = {};
@@ -213,17 +286,24 @@ export default function SalesReport({
       cashRevenue,
       upiCount,
       upiRevenue,
+      swiggyCount,
+      swiggyRevenue,
+      zomatoCount,
+      zomatoRevenue,
       unmarkedCount,
       unmarkedRevenue,
       recordedRevenue,
       cashSharePct,
       upiSharePct,
+      swiggySharePct,
+      zomatoSharePct,
+      digitalSharePct,
       topItems,
       maxQty
     };
   }, [filteredOrders]);
 
-  // Compute Daily / Hourly chart distribution data (with Cash & UPI series)
+  // Compute Daily / Hourly chart distribution data (with Cash, UPI & Aggregator series)
   const chartData = useMemo(() => {
     if (filteredOrders.length === 0) return [];
 
@@ -234,24 +314,33 @@ export default function SalesReport({
 
     const addOrderToBucket = (bucket, o) => {
       const rev = Number(o.totalAmount) || 0;
+      const ch = getOrderPaymentChannel(o);
       bucket.revenue += rev;
       bucket.count += 1;
-      if (o.paymentMethod === 'cash') bucket.cashRevenue += rev;
-      else if (o.paymentMethod === 'upi') bucket.upiRevenue += rev;
-      else bucket.unmarkedRevenue += rev;
+      if (ch === 'cash') bucket.cashRevenue += rev;
+      else if (ch === 'upi') bucket.upiRevenue += rev;
+      else if (ch === 'swiggy') {
+        bucket.swiggyRevenue += rev;
+        bucket.aggregatorRevenue += rev;
+      } else if (ch === 'zomato') {
+        bucket.zomatoRevenue += rev;
+        bucket.aggregatorRevenue += rev;
+      } else {
+        bucket.unmarkedRevenue += rev;
+      }
     };
 
     if (isSingleDay) {
       // Group by 2-hour interval slots
       const slots = [
-        { label: '8-10 AM', start: 8, end: 10, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 },
-        { label: '10-12 PM', start: 10, end: 12, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 },
-        { label: '12-2 PM', start: 12, end: 14, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 },
-        { label: '2-4 PM', start: 14, end: 16, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 },
-        { label: '4-6 PM', start: 16, end: 18, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 },
-        { label: '6-8 PM', start: 18, end: 20, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 },
-        { label: '8-10 PM', start: 20, end: 22, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 },
-        { label: '10 PM+', start: 22, end: 24, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 }
+        { label: '8-10 AM', start: 8, end: 10, revenue: 0, cashRevenue: 0, upiRevenue: 0, swiggyRevenue: 0, zomatoRevenue: 0, aggregatorRevenue: 0, unmarkedRevenue: 0, count: 0 },
+        { label: '10-12 PM', start: 10, end: 12, revenue: 0, cashRevenue: 0, upiRevenue: 0, swiggyRevenue: 0, zomatoRevenue: 0, aggregatorRevenue: 0, unmarkedRevenue: 0, count: 0 },
+        { label: '12-2 PM', start: 12, end: 14, revenue: 0, cashRevenue: 0, upiRevenue: 0, swiggyRevenue: 0, zomatoRevenue: 0, aggregatorRevenue: 0, unmarkedRevenue: 0, count: 0 },
+        { label: '2-4 PM', start: 14, end: 16, revenue: 0, cashRevenue: 0, upiRevenue: 0, swiggyRevenue: 0, zomatoRevenue: 0, aggregatorRevenue: 0, unmarkedRevenue: 0, count: 0 },
+        { label: '4-6 PM', start: 16, end: 18, revenue: 0, cashRevenue: 0, upiRevenue: 0, swiggyRevenue: 0, zomatoRevenue: 0, aggregatorRevenue: 0, unmarkedRevenue: 0, count: 0 },
+        { label: '6-8 PM', start: 18, end: 20, revenue: 0, cashRevenue: 0, upiRevenue: 0, swiggyRevenue: 0, zomatoRevenue: 0, aggregatorRevenue: 0, unmarkedRevenue: 0, count: 0 },
+        { label: '8-10 PM', start: 20, end: 22, revenue: 0, cashRevenue: 0, upiRevenue: 0, swiggyRevenue: 0, zomatoRevenue: 0, aggregatorRevenue: 0, unmarkedRevenue: 0, count: 0 },
+        { label: '10 PM+', start: 22, end: 24, revenue: 0, cashRevenue: 0, upiRevenue: 0, swiggyRevenue: 0, zomatoRevenue: 0, aggregatorRevenue: 0, unmarkedRevenue: 0, count: 0 }
       ];
 
       filteredOrders.forEach(o => {
@@ -266,6 +355,9 @@ export default function SalesReport({
         revenue: s.revenue,
         cashRevenue: s.cashRevenue,
         upiRevenue: s.upiRevenue,
+        swiggyRevenue: s.swiggyRevenue,
+        zomatoRevenue: s.zomatoRevenue,
+        aggregatorRevenue: s.aggregatorRevenue,
         unmarkedRevenue: s.unmarkedRevenue,
         count: s.count
       }));
@@ -279,7 +371,7 @@ export default function SalesReport({
         const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         const label = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
         if (!dayMap[key]) {
-          dayMap[key] = { key, label, revenue: 0, cashRevenue: 0, upiRevenue: 0, unmarkedRevenue: 0, count: 0 };
+          dayMap[key] = { key, label, revenue: 0, cashRevenue: 0, upiRevenue: 0, swiggyRevenue: 0, zomatoRevenue: 0, aggregatorRevenue: 0, unmarkedRevenue: 0, count: 0 };
         }
         addOrderToBucket(dayMap[key], o);
       });
@@ -291,7 +383,7 @@ export default function SalesReport({
     if (chartData.length === 0) return { maxRev: 1, maxSplitRev: 1, peakItem: null, avgRev: 0 };
     const maxRev = Math.max(...chartData.map(d => d.revenue), 100);
     const maxSplitRev = Math.max(
-      ...chartData.map(d => Math.max(d.cashRevenue, d.upiRevenue)),
+      ...chartData.map(d => Math.max(d.cashRevenue, d.upiRevenue, showDeliveryChannels ? d.aggregatorRevenue : 0)),
       100
     );
     const peakItem = [...chartData].sort((a, b) => b.revenue - a.revenue)[0];
@@ -299,13 +391,20 @@ export default function SalesReport({
     const nonZeroBars = chartData.filter(d => d.revenue > 0).length || 1;
     const avgRev = Math.round(totalRev / nonZeroBars);
     return { maxRev, maxSplitRev, peakItem, avgRev };
-  }, [chartData]);
+  }, [chartData, showDeliveryChannels]);
 
   // Delete an order permanently (e.g. mistake or test order)
-  const handleDeleteOrder = (orderId) => {
-    if (window.confirm(`Are you sure you want to permanently delete Order #${orderId}?`)) {
-      deleteOrder(orderId, currentRestaurantId);
-      setOrders(getAllOrders(currentRestaurantId));
+  const handleDeleteOrder = (orderOrId) => {
+    const targetOrder = typeof orderOrId === 'object' ? orderOrId : combinedOrders.find(o => o.id === orderOrId);
+    const targetId = targetOrder?.id || orderOrId;
+    if (window.confirm(`Are you sure you want to permanently delete Order #${targetId}?`)) {
+      if (isDeliveryOrder(targetOrder)) {
+        deleteLocalDeliveryOrder(targetId, currentRestaurantId);
+        setDeliveryOrders(getLocalDeliveryOrders(currentRestaurantId));
+      } else {
+        deleteOrder(targetId, currentRestaurantId);
+        setOrders(getAllOrders(currentRestaurantId));
+      }
     }
   };
 
@@ -319,12 +418,12 @@ export default function SalesReport({
         const { date, time } = formatDateTime(o.createdAt);
         const itemsStr = (o.items || []).map(i => `${i.quantity}x ${i.name}`).join('; ');
         const totalItemsCount = (o.items || []).reduce((acc, i) => acc + (i.quantity || 1), 0);
-        const payLabel = o.paymentMethod ? o.paymentMethod.toUpperCase() : 'UNMARKED';
+        const payLabel = getOrderPaymentLabel(o);
         return [
           `#${o.id}`,
           `"${date}"`,
           `"${time}"`,
-          `"${o.status.toUpperCase()}"`,
+          `"${(o.status || 'preparing').toUpperCase()}"`,
           `"${payLabel}"`,
           `"${itemsStr.replace(/"/g, '""')}"`,
           totalItemsCount,
@@ -346,6 +445,10 @@ export default function SalesReport({
         `"Total Revenue (INR):",${metrics.totalRevenue}`,
         `"Cash Sales (INR):",${metrics.cashRevenue}`,
         `"UPI Sales (INR):",${metrics.upiRevenue}`,
+        ...(showDeliveryChannels ? [
+          `"Swiggy Sales (INR):",${metrics.swiggyRevenue}`,
+          `"Zomato Sales (INR):",${metrics.zomatoRevenue}`
+        ] : []),
         `"Average Order Value (INR):",${metrics.avgOrderValue}`,
         `"Completed Orders:",${metrics.completedCount}`,
         `""`,
@@ -553,7 +656,7 @@ export default function SalesReport({
           ].map(pill => (
             <button
               key={pill.id}
-              onClick={() => setDateRange(pill.id)}
+              onClick={() => { setDateRange(pill.id); setVisibleLimit(60); }}
               className={`reports-period-pill ${dateRange === pill.id ? 'active' : ''}`}
               id={`filter-pill-${pill.id}`}
             >
@@ -642,13 +745,17 @@ export default function SalesReport({
         </div>
       </div>
 
-      {/* 2B. Cash vs. UPI (Online) Payment Analysis & Donut Chart */}
+      {/* 2B. Cash vs. UPI vs. Swiggy / Zomato Payment Analysis & Donut Chart */}
       <div className="payment-analytics-card no-print">
         <div className="payment-analytics-left">
           <div className="payment-analytics-head">
             <div>
-              <h3>Cash vs. Online (UPI) Analysis</h3>
-              <p>Offline counter cash compared with digital UPI payments</p>
+              <h3>{showDeliveryChannels ? 'Payment & Aggregator Analysis' : 'Cash vs. Online (UPI) Analysis'}</h3>
+              <p>
+                {showDeliveryChannels
+                  ? 'Counter Cash & UPI compared with Swiggy and Zomato sales'
+                  : 'Offline counter cash compared with digital UPI payments'}
+              </p>
             </div>
             {metrics.unmarkedCount > 0 && (
               <span className="payment-unmarked-chip">
@@ -657,7 +764,7 @@ export default function SalesReport({
             )}
           </div>
 
-          <div className="payment-mode-boxes">
+          <div className={`payment-mode-boxes ${showDeliveryChannels ? 'with-aggregators' : ''}`}>
             <div className="payment-mode-box cash">
               <div className="payment-mode-top">
                 <span className="payment-mode-tag cash">
@@ -681,11 +788,39 @@ export default function SalesReport({
               <div className="payment-mode-val">₹{metrics.upiRevenue.toLocaleString('en-IN')}</div>
               <div className="payment-mode-sub">{metrics.upiCount} {metrics.upiCount === 1 ? 'order' : 'orders'}</div>
             </div>
+
+            {showDeliveryChannels && (
+              <>
+                <div className="payment-mode-box swiggy">
+                  <div className="payment-mode-top">
+                    <span className="payment-mode-tag swiggy">
+                      <Bike size={13} />
+                      <span>SWIGGY</span>
+                    </span>
+                    <strong className="payment-mode-pct swiggy">{metrics.swiggySharePct}%</strong>
+                  </div>
+                  <div className="payment-mode-val">₹{metrics.swiggyRevenue.toLocaleString('en-IN')}</div>
+                  <div className="payment-mode-sub">{metrics.swiggyCount} {metrics.swiggyCount === 1 ? 'order' : 'orders'}</div>
+                </div>
+
+                <div className="payment-mode-box zomato">
+                  <div className="payment-mode-top">
+                    <span className="payment-mode-tag zomato">
+                      <Bike size={13} />
+                      <span>ZOMATO</span>
+                    </span>
+                    <strong className="payment-mode-pct zomato">{metrics.zomatoSharePct}%</strong>
+                  </div>
+                  <div className="payment-mode-val">₹{metrics.zomatoRevenue.toLocaleString('en-IN')}</div>
+                  <div className="payment-mode-sub">{metrics.zomatoCount} {metrics.zomatoCount === 1 ? 'order' : 'orders'}</div>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Horizontal Proportion Split Graph */}
           <div className="payment-split-bar-wrap">
-            <div className="payment-split-bar" aria-label="Cash vs UPI percentage split">
+            <div className="payment-split-bar" aria-label="Payment channel percentage split">
               {metrics.recordedRevenue === 0 ? (
                 <div className="payment-split-empty" />
               ) : (
@@ -704,12 +839,32 @@ export default function SalesReport({
                       title={`UPI: ₹${metrics.upiRevenue} (${metrics.upiSharePct}%)`}
                     />
                   )}
+                  {showDeliveryChannels && metrics.swiggyRevenue > 0 && (
+                    <div
+                      className="payment-split-seg swiggy"
+                      style={{ width: `${(metrics.swiggyRevenue / metrics.recordedRevenue) * 100}%` }}
+                      title={`Swiggy: ₹${metrics.swiggyRevenue} (${metrics.swiggySharePct}%)`}
+                    />
+                  )}
+                  {showDeliveryChannels && metrics.zomatoRevenue > 0 && (
+                    <div
+                      className="payment-split-seg zomato"
+                      style={{ width: `${(metrics.zomatoRevenue / metrics.recordedRevenue) * 100}%` }}
+                      title={`Zomato: ₹${metrics.zomatoRevenue} (${metrics.zomatoSharePct}%)`}
+                    />
+                  )}
                 </>
               )}
             </div>
             <div className="payment-split-legend">
               <span><i className="dot cash" /> Cash {metrics.cashSharePct}%</span>
               <span><i className="dot upi" /> UPI {metrics.upiSharePct}%</span>
+              {showDeliveryChannels && (
+                <>
+                  <span><i className="dot swiggy" /> Swiggy {metrics.swiggySharePct}%</span>
+                  <span><i className="dot zomato" /> Zomato {metrics.zomatoSharePct}%</span>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -721,6 +876,8 @@ export default function SalesReport({
             const circumference = 2 * Math.PI * radius;
             const cashArc = metrics.recordedRevenue > 0 ? (metrics.cashRevenue / metrics.recordedRevenue) * circumference : 0;
             const upiArc = metrics.recordedRevenue > 0 ? (metrics.upiRevenue / metrics.recordedRevenue) * circumference : 0;
+            const swiggyArc = showDeliveryChannels && metrics.recordedRevenue > 0 ? (metrics.swiggyRevenue / metrics.recordedRevenue) * circumference : 0;
+            const zomatoArc = showDeliveryChannels && metrics.recordedRevenue > 0 ? (metrics.zomatoRevenue / metrics.recordedRevenue) * circumference : 0;
 
             return (
               <div className="payment-donut-wrap">
@@ -757,12 +914,38 @@ export default function SalesReport({
                         strokeDashoffset={-cashArc}
                         transform="rotate(-90 60 60)"
                       />
+                      {swiggyArc > 0 && (
+                        <circle
+                          cx="60"
+                          cy="60"
+                          r={radius}
+                          fill="none"
+                          stroke="#EA580C"
+                          strokeWidth="16"
+                          strokeDasharray={`${swiggyArc} ${circumference}`}
+                          strokeDashoffset={-(cashArc + upiArc)}
+                          transform="rotate(-90 60 60)"
+                        />
+                      )}
+                      {zomatoArc > 0 && (
+                        <circle
+                          cx="60"
+                          cy="60"
+                          r={radius}
+                          fill="none"
+                          stroke="#DC2626"
+                          strokeWidth="16"
+                          strokeDasharray={`${zomatoArc} ${circumference}`}
+                          strokeDashoffset={-(cashArc + upiArc + swiggyArc)}
+                          transform="rotate(-90 60 60)"
+                        />
+                      )}
                     </>
                   )}
                 </svg>
                 <div className="payment-donut-center">
-                  <span>{metrics.recordedRevenue > 0 ? `${metrics.upiSharePct}%` : '—'}</span>
-                  <small>{metrics.recordedRevenue > 0 ? 'UPI Share' : 'No Data'}</small>
+                  <span>{metrics.recordedRevenue > 0 ? `${showDeliveryChannels ? metrics.digitalSharePct : metrics.upiSharePct}%` : '—'}</span>
+                  <small>{metrics.recordedRevenue > 0 ? (showDeliveryChannels ? 'Non-Cash' : 'UPI Share') : 'No Data'}</small>
                 </div>
               </div>
             );
@@ -773,18 +956,18 @@ export default function SalesReport({
         </div>
       </div>
 
-      {/* 3. Daily / Hourly Revenue & Cash-vs-UPI Comparison Bar Graph */}
+      {/* 3. Daily / Hourly Revenue & Channel Comparison Bar Graph */}
       <div className="report-chart-box no-print">
         <div className="chart-header-row">
           <div className="chart-header-info">
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
               <TrendingUp size={16} color="var(--color-gold)" />
-              <h3>Revenue & Cash vs. UPI Trend</h3>
+              <h3>{showDeliveryChannels ? 'Revenue & Channel Split Trend' : 'Revenue & Cash vs. UPI Trend'}</h3>
             </div>
             <p>
               {dateRange === 'today' || (chartData.length > 0 && chartData[0].key && chartData[0].key.includes('AM'))
-                ? 'Hourly Cash vs. UPI & revenue breakdown' 
-                : 'Daily Cash vs. UPI & revenue comparison'}
+                ? 'Hourly channel breakdown' 
+                : 'Daily channel comparison'}
             </p>
           </div>
 
@@ -795,7 +978,7 @@ export default function SalesReport({
                 className={`chart-mode-btn ${chartView === 'split' ? 'active' : ''}`}
                 onClick={() => setChartView('split')}
               >
-                Cash vs UPI
+                {showDeliveryChannels ? 'By Channel' : 'Cash vs UPI'}
               </button>
               <button
                 type="button"
@@ -818,6 +1001,9 @@ export default function SalesReport({
           <div className="chart-split-legend">
             <span><i className="dot cash" /> Cash (Offline)</span>
             <span><i className="dot upi" /> UPI (Online)</span>
+            {showDeliveryChannels && (
+              <span><i className="dot swiggy" /> Swiggy / Zomato</span>
+            )}
           </div>
         )}
 
@@ -858,7 +1044,12 @@ export default function SalesReport({
                           const upiPct = axisMax > 0
                             ? (item.upiRevenue > 0 ? Math.max(4, Math.round((item.upiRevenue / axisMax) * 1000) / 10) : 2)
                             : 2;
-                          const topBarPct = chartView === 'split' ? Math.max(cashPct, upiPct) : heightPct;
+                          const aggPct = axisMax > 0
+                            ? (item.aggregatorRevenue > 0 ? Math.max(4, Math.round((item.aggregatorRevenue / axisMax) * 1000) / 10) : 2)
+                            : 2;
+                          const topBarPct = chartView === 'split'
+                            ? Math.max(cashPct, upiPct, showDeliveryChannels ? aggPct : 0)
+                            : heightPct;
                           const isHovered = hoveredBar && hoveredBar.index === idx;
 
                           return (
@@ -886,6 +1077,16 @@ export default function SalesReport({
                                     <div style={{ color: '#93C5FD', fontSize: '0.68rem' }}>
                                       UPI: ₹{item.upiRevenue.toLocaleString('en-IN')}
                                     </div>
+                                    {showDeliveryChannels && (
+                                      <>
+                                        <div style={{ color: '#FDBA74', fontSize: '0.68rem' }}>
+                                          Swiggy: ₹{item.swiggyRevenue.toLocaleString('en-IN')}
+                                        </div>
+                                        <div style={{ color: '#FCA5A5', fontSize: '0.68rem' }}>
+                                          Zomato: ₹{item.zomatoRevenue.toLocaleString('en-IN')}
+                                        </div>
+                                      </>
+                                    )}
                                   </div>
                                 )}
                                 {chartView === 'split' ? (
@@ -898,6 +1099,12 @@ export default function SalesReport({
                                       className={`chart-bar-column upi ${item.upiRevenue === 0 ? 'empty' : ''}`}
                                       style={{ height: `${upiPct}%` }}
                                     />
+                                    {showDeliveryChannels && (
+                                      <div
+                                        className={`chart-bar-column aggregator ${item.aggregatorRevenue === 0 ? 'empty' : ''}`}
+                                        style={{ height: `${aggPct}%` }}
+                                      />
+                                    )}
                                   </div>
                                 ) : (
                                   <div
@@ -1024,12 +1231,16 @@ export default function SalesReport({
                 { id: 'all', label: 'All' },
                 { id: 'cash', label: 'Cash' },
                 { id: 'upi', label: 'UPI' },
+                ...(showDeliveryChannels ? [
+                  { id: 'swiggy', label: 'Swiggy' },
+                  { id: 'zomato', label: 'Zomato' }
+                ] : []),
                 { id: 'unmarked', label: 'Unmarked' }
               ].map(p => (
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => setPaymentFilter(p.id)}
+                  onClick={() => { setPaymentFilter(p.id); setVisibleLimit(60); }}
                   className={`reports-period-pill ${paymentFilter === p.id ? 'active' : ''}`}
                 >
                   {p.label}
@@ -1043,7 +1254,7 @@ export default function SalesReport({
                 type="text"
                 placeholder="Search token or item..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => { setSearchQuery(e.target.value); setVisibleLimit(60); }}
                 className="report-search-input"
                 id="report-search-input"
               />
@@ -1077,7 +1288,8 @@ export default function SalesReport({
           </div>
         ) : (
           <>
-            {/* Desktop / Tablet Full Table (and Print Layout) */}
+            {!isMobileViewport && (
+            /* Desktop / Tablet Full Table (and Print Layout) */
             <div className="table-responsive-wrapper ledger-desktop-table">
               <table className="reports-data-table">
                 <thead>
@@ -1092,11 +1304,11 @@ export default function SalesReport({
                   </tr>
                 </thead>
                 <tbody>
-                  {displayOrders.map(order => {
+                  {displayOrders.slice(0, visibleLimit).map(order => {
                     const { date, time } = formatDateTime(order.createdAt);
                     return (
                       <tr 
-                        key={order.id}
+                        key={`${isDeliveryOrder(order) ? 'dlv' : 'pos'}-${order.id}`}
                         onClick={() => setReceiptOrder(order)}
                         className="clickable-ledger-row"
                         title="Click to view full guest receipt & bill"
@@ -1117,8 +1329,8 @@ export default function SalesReport({
                           </span>
                         </td>
                         <td>
-                          <span className={`ledger-pay-badge ${order.paymentMethod || 'unmarked'}`}>
-                            {order.paymentMethod === 'cash' ? 'CASH' : order.paymentMethod === 'upi' ? 'UPI' : 'UNMARKED'}
+                          <span className={`ledger-pay-badge ${getOrderPaymentChannel(order)}`}>
+                            {getOrderPaymentLabel(order)}
                           </span>
                         </td>
                         <td>
@@ -1150,7 +1362,7 @@ export default function SalesReport({
                             <button 
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleDeleteOrder(order.id);
+                                handleDeleteOrder(order);
                               }}
                               className="table-delete-row-btn"
                               title="Delete this order record"
@@ -1190,6 +1402,16 @@ export default function SalesReport({
                         <span className="ledger-pay-badge upi">
                           UPI ₹{ledgerTotals.upiRevenue.toLocaleString('en-IN')}
                         </span>
+                        {showDeliveryChannels && ledgerTotals.swiggyRevenue > 0 && (
+                          <span className="ledger-pay-badge swiggy">
+                            Swiggy ₹{ledgerTotals.swiggyRevenue.toLocaleString('en-IN')}
+                          </span>
+                        )}
+                        {showDeliveryChannels && ledgerTotals.zomatoRevenue > 0 && (
+                          <span className="ledger-pay-badge zomato">
+                            Zomato ₹{ledgerTotals.zomatoRevenue.toLocaleString('en-IN')}
+                          </span>
+                        )}
                       </div>
                     </td>
                     <td>
@@ -1209,14 +1431,16 @@ export default function SalesReport({
                 </tfoot>
               </table>
             </div>
+            )}
 
-            {/* Mobile Card Ledger (<= 720px): all info & actions visible without horizontal clipping */}
+            {isMobileViewport && (
+            /* Mobile Card Ledger (<= 720px): all info & actions visible without horizontal clipping */
             <div className="ledger-mobile-cards no-print">
-              {displayOrders.map(order => {
+              {displayOrders.slice(0, visibleLimit).map(order => {
                 const { date, time } = formatDateTime(order.createdAt);
                 return (
                   <div
-                    key={order.id}
+                    key={`${isDeliveryOrder(order) ? 'dlv' : 'pos'}-${order.id}`}
                     className="ledger-mobile-card"
                     onClick={() => setReceiptOrder(order)}
                   >
@@ -1230,8 +1454,8 @@ export default function SalesReport({
                             {order.status === 'ready' && 'READY'}
                             {order.status === 'completed' && 'COMPLETED'}
                           </span>
-                          <span className={`ledger-pay-badge ${order.paymentMethod || 'unmarked'}`}>
-                            {order.paymentMethod === 'cash' ? 'CASH' : order.paymentMethod === 'upi' ? 'UPI' : 'UNMARKED'}
+                          <span className={`ledger-pay-badge ${getOrderPaymentChannel(order)}`}>
+                            {getOrderPaymentLabel(order)}
                           </span>
                         </div>
                         <span className="ledger-mobile-datetime">{date} • {time}</span>
@@ -1247,7 +1471,7 @@ export default function SalesReport({
                           Bill
                         </button>
                         <button
-                          onClick={() => handleDeleteOrder(order.id)}
+                          onClick={() => handleDeleteOrder(order)}
                           className="table-delete-row-btn"
                           title="Delete this order record"
                         >
@@ -1281,6 +1505,28 @@ export default function SalesReport({
                 </strong>
               </div>
             </div>
+            )}
+
+            {displayOrders.length > visibleLimit && (
+              <div className="no-print" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '0.65rem', padding: '0.9rem 0.5rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit(prev => prev + 100)}
+                  className="reports-action-btn secondary"
+                  id="ledger-show-more-btn"
+                >
+                  <span>Show More ({displayOrders.length - visibleLimit} remaining)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit(displayOrders.length)}
+                  className="reports-action-btn secondary"
+                  id="ledger-show-all-btn"
+                >
+                  <span>Load All ({displayOrders.length})</span>
+                </button>
+              </div>
+            )}
           </>
         )}
       </div>
@@ -1288,7 +1534,7 @@ export default function SalesReport({
       {/* 4. Per-Order Receipt / Bill Modal */}
       {receiptOrder && (
         <ReceiptModal 
-          order={orders.find(o => o.id === receiptOrder.id) || receiptOrder}
+          order={combinedOrders.find(o => o.id === receiptOrder.id && isDeliveryOrder(o) === isDeliveryOrder(receiptOrder)) || receiptOrder}
           restaurant={restaurant}
           onClose={() => setReceiptOrder(null)}
           onOrderUpdated={() => setOrders(getAllOrders(currentRestaurantId))}

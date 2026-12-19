@@ -160,14 +160,23 @@ export default function MasterDashboard({
   const handleRefreshAll = async () => {
     if (isRefreshing) return;
     setIsRefreshing(true);
-    const [freshOrders, syncedMeta] = await Promise.all([
-      syncOrdersFromCloud(),
-      syncCompanyAndOutletsFromCloud()
-    ]);
-    setOrders(freshOrders);
-    setOutlets(syncedMeta.outlets);
-    setCompanyConfig(syncedMeta.company);
-    setTimeout(() => setIsRefreshing(false), 500);
+    try {
+      const result = await Promise.race([
+        Promise.all([
+          syncOrdersFromCloud(),
+          syncCompanyAndOutletsFromCloud()
+        ]),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Sync timed out')), 12000))
+      ]);
+      const [freshOrders, syncedMeta] = result;
+      setOrders(freshOrders);
+      setOutlets(syncedMeta.outlets);
+      setCompanyConfig(syncedMeta.company);
+    } catch (err) {
+      console.warn('Master refresh note:', err?.message || err);
+    } finally {
+      setTimeout(() => setIsRefreshing(false), 400);
+    }
   };
 
   const scopedOrders = useMemo(() => {
@@ -1500,28 +1509,9 @@ export default function MasterDashboard({
                     className="master-perm-preset-btn"
                     onClick={() => {
                       setOutletDefaultView('pos');
-                      setOutletPermissions({
-                        cashier: {
-                          pos: true,
-                          kitchen: true,
-                          desk: false,
-                          reports: false,
-                          statement: false,
-                          'menu-manager': false,
-                          qr: false,
-                          profile: false
-                        },
-                        admin: {
-                          pos: true,
-                          kitchen: true,
-                          desk: true,
-                          reports: true,
-                          statement: true,
-                          'menu-manager': true,
-                          qr: true,
-                          profile: true
-                        }
-                      });
+                      setOutletPermissions(
+                        getDefaultOutletPermissions(editingOutlet?.id || '__new__', 'pos')
+                      );
                     }}
                   >
                     Preset: Cashier (POS + Kitchen) / Admin (All)
@@ -1534,6 +1524,7 @@ export default function MasterDashboard({
                         ...prev,
                         admin: {
                           pos: true,
+                          delivery: editingOutlet?.id !== 'court-diyanvi',
                           kitchen: true,
                           desk: true,
                           reports: true,
@@ -1930,7 +1921,11 @@ export default function MasterDashboard({
                       setIsSyncingApp(true);
                       setIsMobileMasterMenuOpen(false);
                       showToast('Syncing latest app, orders & menus...');
-                      await syncAppAndCloudData();
+                      try {
+                        await syncAppAndCloudData();
+                      } finally {
+                        setIsSyncingApp(false);
+                      }
                     }}
                     id="master-drawer-sync-app-btn"
                   >

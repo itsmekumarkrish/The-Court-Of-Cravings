@@ -22,10 +22,13 @@ export function cleanSyncQueryParam() {
  * Sync cloud data, clear SW/browser caches, and reload the latest deployed app build
  */
 export async function syncAppAndCloudData() {
-  await Promise.allSettled([
-    syncOrdersFromCloud(),
-    syncCompanyAndOutletsFromCloud(),
-    syncMenuFromCloud()
+  await Promise.race([
+    Promise.allSettled([
+      syncOrdersFromCloud(),
+      syncCompanyAndOutletsFromCloud(),
+      syncMenuFromCloud()
+    ]),
+    new Promise((resolve) => setTimeout(resolve, 10000))
   ]);
 
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {

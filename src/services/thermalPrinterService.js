@@ -8,7 +8,9 @@ const DELIVERY_PAPER_WIDTH_PREFIX = 'coc_delivery_paper_width_v1_';
 const WIN_PRINTER_STORAGE_PREFIX = 'coc_win_usb_printer_v1_';
 const WIN_DELIVERY_PRINTER_PREFIX = 'coc_win_delivery_printer_v1_';
 const WIN_EPSON_LAN_IP_PREFIX = 'coc_win_epson_lan_ip_v1_';
+const WIN_DELIVERY_LAN_IP_PREFIX = 'coc_win_delivery_lan_ip_v1_';
 const WIN_EPSON_RASTER_MODE_PREFIX = 'coc_win_epson_raster_v1_';
+const WIN_DELIVERY_RASTER_MODE_PREFIX = 'coc_win_delivery_raster_v1_';
 
 export function normalizeLanIpInput(rawIp) {
   const stripped = String(rawIp || '')
@@ -23,21 +25,25 @@ export function normalizeLanIpInput(rawIp) {
   return stripped;
 }
 
-export function getSavedEpsonLanIp(outletId) {
+export function getSavedEpsonLanIp(outletId, scope = 'counter', fallbackToCounter = true) {
   if (typeof window === 'undefined') return '';
   try {
-    const raw = localStorage.getItem(`${WIN_EPSON_LAN_IP_PREFIX}${outletId || 'default'}`) || '';
-    return normalizeLanIpInput(raw);
+    const key = getScopedStorageKey(WIN_EPSON_LAN_IP_PREFIX, WIN_DELIVERY_LAN_IP_PREFIX, outletId, scope);
+    const raw = localStorage.getItem(key) || '';
+    const clean = normalizeLanIpInput(raw);
+    if (clean || scope !== 'delivery' || !fallbackToCounter) return clean;
+    const counterKey = getScopedStorageKey(WIN_EPSON_LAN_IP_PREFIX, WIN_DELIVERY_LAN_IP_PREFIX, outletId, 'counter');
+    return normalizeLanIpInput(localStorage.getItem(counterKey) || '');
   } catch {
     return '';
   }
 }
 
-export function setSavedEpsonLanIp(outletId, ip) {
+export function setSavedEpsonLanIp(outletId, ip, scope = 'counter') {
   if (typeof window === 'undefined') return '';
   const clean = normalizeLanIpInput(ip);
   try {
-    const key = `${WIN_EPSON_LAN_IP_PREFIX}${outletId || 'default'}`;
+    const key = getScopedStorageKey(WIN_EPSON_LAN_IP_PREFIX, WIN_DELIVERY_LAN_IP_PREFIX, outletId, scope);
     if (clean) {
       localStorage.setItem(key, clean);
     } else {
@@ -49,21 +55,30 @@ export function setSavedEpsonLanIp(outletId, ip) {
   return clean;
 }
 
-export function getLanRasterMode(outletId) {
+export function getLanRasterMode(outletId, scope = 'counter') {
   if (typeof window === 'undefined') return 'gs-l';
   try {
-    const raw = localStorage.getItem(`${WIN_EPSON_RASTER_MODE_PREFIX}${outletId || 'default'}`);
-    return raw === 'gs-v-0' ? 'gs-v-0' : 'gs-l';
+    const key = getScopedStorageKey(WIN_EPSON_RASTER_MODE_PREFIX, WIN_DELIVERY_RASTER_MODE_PREFIX, outletId, scope);
+    const raw = localStorage.getItem(key);
+    if (raw === 'gs-v-0' || raw === 'gs-l') return raw;
+    if (scope === 'delivery') {
+      const counterRaw = localStorage.getItem(
+        getScopedStorageKey(WIN_EPSON_RASTER_MODE_PREFIX, WIN_DELIVERY_RASTER_MODE_PREFIX, outletId, 'counter')
+      );
+      if (counterRaw === 'gs-v-0' || counterRaw === 'gs-l') return counterRaw;
+    }
+    return 'gs-l';
   } catch {
     return 'gs-l';
   }
 }
 
-export function setLanRasterMode(outletId, mode) {
+export function setLanRasterMode(outletId, mode, scope = 'counter') {
   const normalized = mode === 'gs-v-0' ? 'gs-v-0' : 'gs-l';
   if (typeof window !== 'undefined') {
     try {
-      localStorage.setItem(`${WIN_EPSON_RASTER_MODE_PREFIX}${outletId || 'default'}`, normalized);
+      const key = getScopedStorageKey(WIN_EPSON_RASTER_MODE_PREFIX, WIN_DELIVERY_RASTER_MODE_PREFIX, outletId, scope);
+      localStorage.setItem(key, normalized);
     } catch {
       // Ignore storage error
     }
@@ -92,14 +107,20 @@ function getScopedStorageKey(basePrefix, deliveryPrefix, outletId, scope = 'coun
 }
 
 export function getPrinterPaperWidth(outletId, scope = 'counter') {
-  const hasCounterLan = scope === 'counter' && Boolean(getSavedEpsonLanIp(outletId));
-  const defaultWidth = isWindowsDesktopApp() || hasCounterLan || isPersistentUsbConnected(scope) ? '80mm' : '58mm';
+  const hasScopedLan = Boolean(getSavedEpsonLanIp(outletId, scope));
+  const defaultWidth = isWindowsDesktopApp() || hasScopedLan || isPersistentUsbConnected(scope) ? '80mm' : '58mm';
   if (typeof window === 'undefined') return defaultWidth;
   try {
     const raw = localStorage.getItem(
       getScopedStorageKey(PAPER_WIDTH_STORAGE_PREFIX, DELIVERY_PAPER_WIDTH_PREFIX, outletId, scope)
     );
     if (raw === '80mm' || raw === '58mm') return raw;
+    if (scope === 'delivery') {
+      const counterRaw = localStorage.getItem(
+        getScopedStorageKey(PAPER_WIDTH_STORAGE_PREFIX, DELIVERY_PAPER_WIDTH_PREFIX, outletId, 'counter')
+      );
+      if (counterRaw === '80mm' || counterRaw === '58mm') return counterRaw;
+    }
   } catch {
     // ignore storage read errors
   }
@@ -121,11 +142,15 @@ export function setPrinterPaperWidth(outletId, width, scope = 'counter') {
   return normalized;
 }
 
-export function getSavedWindowsPrinter(outletId, scope = 'counter') {
+export function getSavedWindowsPrinter(outletId, scope = 'counter', fallbackToCounter = true) {
   if (typeof window === 'undefined') return '';
   try {
-    return localStorage.getItem(
+    const own = localStorage.getItem(
       getScopedStorageKey(WIN_PRINTER_STORAGE_PREFIX, WIN_DELIVERY_PRINTER_PREFIX, outletId, scope)
+    ) || '';
+    if (own || scope !== 'delivery' || !fallbackToCounter) return own;
+    return localStorage.getItem(
+      getScopedStorageKey(WIN_PRINTER_STORAGE_PREFIX, WIN_DELIVERY_PRINTER_PREFIX, outletId, 'counter')
     ) || '';
   } catch {
     return '';
@@ -1418,11 +1443,10 @@ export async function printViaWindowsUsb(order, restaurant, onStatusUpdate = () 
 
   const scope = getOrderPrinterScope(order);
   if (
-    scope === 'counter' &&
-    getSavedEpsonLanIp(restaurant?.id) &&
+    getSavedEpsonLanIp(restaurant?.id, scope) &&
     typeof window.MyfoodcartWindowsPrinter?.printRawEscPosIp === 'function'
   ) {
-    return printViaWindowsBridge(order, restaurant, onStatusUpdate, '', getSavedEpsonLanIp(restaurant?.id));
+    return printViaWindowsBridge(order, restaurant, onStatusUpdate, '', getSavedEpsonLanIp(restaurant?.id, scope));
   }
 
   const paperWidth = getPrinterPaperWidth(restaurant?.id, scope);
@@ -1441,19 +1465,14 @@ export async function printViaWindowsUsb(order, restaurant, onStatusUpdate = () 
   const savedName = getSavedWindowsPrinter(restaurant?.id, scope);
   let target = null;
 
-  if (scope === 'delivery') {
-    if (!savedName) {
-      throw new Error(
-        "No separate Swiggy / Zomato printer assigned yet. Tap 'Delivery Printer' to select it (Counter EPSON will not be used)."
-      );
-    }
+  if (scope === 'delivery' && getSavedWindowsPrinter(restaurant?.id, 'delivery', false)) {
     const cleanSaved = String(savedName).trim().toLowerCase();
     target = printers.find(
       p => String(p.name || '').trim().toLowerCase() === cleanSaved ||
            String(p.displayName || '').trim().toLowerCase() === cleanSaved
     );
     if (!target) {
-      throw new Error(`Assigned Swiggy / Zomato printer "${savedName}" is offline or not found.`);
+      target = findBestWindowsThermalPrinter(printers, getSavedWindowsPrinter(restaurant?.id, 'counter'));
     }
   } else {
     target = findBestWindowsThermalPrinter(printers, savedName);
@@ -1746,14 +1765,6 @@ export async function printOrderAutomatically(order, restaurant, onStatusUpdate 
     return sendBufferViaAndroidBridge(buffer, onStatusUpdate);
   }
   if (isWindowsDesktopApp() && !isPersistentBleConnected() && !options?.forceSelectSerial) {
-    if (scope === 'delivery' && !getSavedWindowsPrinter(restaurant?.id, 'delivery')) {
-      if (isPersistentBleConnected() && typeof navigator !== 'undefined' && navigator.bluetooth) {
-        return printViaWebBluetooth(order, restaurant, onStatusUpdate);
-      }
-      throw new Error(
-        "No separate Swiggy / Zomato printer assigned yet. Tap 'Delivery Printer' or 'BLE KOT' (Counter EPSON stays untouched)."
-      );
-    }
     return printViaWindowsUsb(order, restaurant, onStatusUpdate);
   }
   if (isPersistentUsbConnected(scope)) {
@@ -1763,11 +1774,17 @@ export async function printOrderAutomatically(order, restaurant, onStatusUpdate 
   const hasSerial = typeof navigator !== 'undefined' && Boolean(navigator.serial);
   const hasBluetooth = typeof navigator !== 'undefined' && Boolean(navigator.bluetooth);
 
-  if (!isPersistentBleConnected() && !isAndroid && scope === 'counter') {
+  if (!isPersistentBleConnected() && !isAndroid) {
     const bridge = await checkWindowsBridgeHealth(350);
-    const savedLanIp = getSavedEpsonLanIp(restaurant?.id);
+    const savedLanIp = getSavedEpsonLanIp(restaurant?.id, scope);
     if (bridge?.ok && (bridge?.printer || savedLanIp)) {
-      return printViaWindowsBridge(order, restaurant, onStatusUpdate, bridge.printer, savedLanIp);
+      return printViaWindowsBridge(
+        order,
+        restaurant,
+        onStatusUpdate,
+        bridge.printer || getSavedWindowsPrinter(restaurant?.id, scope),
+        savedLanIp
+      );
     }
   }
   if (!isPersistentBleConnected() && !isAndroid && hasSerial && options?.forceSelectSerial) {
@@ -1775,12 +1792,7 @@ export async function printOrderAutomatically(order, restaurant, onStatusUpdate 
     return 'Printed via Serial Printer!';
   }
   if (!isPersistentBleConnected() && !isAndroid && !hasBluetooth && !hasSerial) {
-    if (scope === 'counter') {
-      return printViaSystemDialog(order, restaurant, onStatusUpdate);
-    }
-    throw new Error(
-      'Swiggy / Zomato uses a separate printer (Counter EPSON is protected). Connect over localhost/HTTPS for BLE or use the Windows App.'
-    );
+    return printViaSystemDialog(order, restaurant, onStatusUpdate);
   }
   if (!isPersistentBleConnected() && !isAndroid && hasSerial) {
     await printViaWebSerial(order, restaurant, onStatusUpdate, Boolean(options?.forceSelectSerial));
@@ -2136,11 +2148,25 @@ export function isWebUsbSupported() {
 
 export function isPersistentUsbConnected(scope = 'counter') {
   const slot = getUsbSlot(scope);
-  return Boolean(slot.device && slot.device.opened);
+  if (slot.device && slot.device.opened) return true;
+  if (scope === 'delivery') {
+    const counterSlot = getUsbSlot('counter');
+    return Boolean(counterSlot.device && counterSlot.device.opened);
+  }
+  return false;
 }
 
 export function getPersistentUsbLabel(scope = 'counter') {
   const slot = getUsbSlot(scope);
+  if (slot.device && slot.device.opened) {
+    return slot.label || slot.device.productName || (scope === 'delivery' ? 'Delivery USB' : 'EPSON Thermal');
+  }
+  if (scope === 'delivery') {
+    const counterSlot = getUsbSlot('counter');
+    if (counterSlot.device && counterSlot.device.opened) {
+      return counterSlot.label || counterSlot.device.productName || 'EPSON Thermal (Counter)';
+    }
+  }
   return slot.label || (slot.device?.productName || (scope === 'delivery' ? 'Delivery USB' : 'EPSON Thermal'));
 }
 
@@ -2276,13 +2302,19 @@ export async function printViaWebUsb(order, restaurant, onStatusUpdate = () => {
 
   const scope = getOrderPrinterScope(order);
   const slot = getUsbSlot(scope);
-  let device = slot.device;
+  const counterSlot = scope === 'delivery' ? getUsbSlot('counter') : null;
+  let device = (slot.device && slot.device.opened)
+    ? slot.device
+    : (counterSlot?.device && counterSlot.device.opened ? counterSlot.device : null);
   if (!device || !device.opened) {
-    const reconnected = await reconnectSavedUsbPrinter(scope);
-    if (reconnected && slot.device) {
-      device = slot.device;
-    } else {
-      onStatusUpdate(scope === 'delivery' ? 'Select Swiggy / Zomato USB printer...' : 'Select EPSON USB printer...');
+    const reconnected =
+      (await reconnectSavedUsbPrinter(scope)) ||
+      (scope === 'delivery' ? await reconnectSavedUsbPrinter('counter') : '');
+    if (reconnected) {
+      device = (slot.device && slot.device.opened) ? slot.device : counterSlot?.device;
+    }
+    if (!device || !device.opened) {
+      onStatusUpdate(scope === 'delivery' ? 'Select thermal USB printer...' : 'Select EPSON USB printer...');
       await connectPersistentUsbPrinter(scope);
       device = slot.device;
     }
@@ -2363,16 +2395,14 @@ export async function printViaWindowsBridge(
   printerIp = ''
 ) {
   const scope = getOrderPrinterScope(order);
-  if (scope === 'delivery') {
-    throw new Error('Counter EPSON bridge is reserved for Counter Billing only.');
-  }
-  const activeWidth = getPrinterPaperWidth(restaurant?.id, 'counter');
-  const resolvedIp = String(printerIp || getSavedEpsonLanIp(restaurant?.id) || '').trim();
-  const resolvedPrinter = printerName || getSavedWindowsPrinter(restaurant?.id, 'counter') || 'EPSON';
+  const activeWidth = getPrinterPaperWidth(restaurant?.id, scope);
+  const resolvedIp = String(printerIp || getSavedEpsonLanIp(restaurant?.id, scope) || '').trim();
+  const resolvedPrinter =
+    printerName || getSavedWindowsPrinter(restaurant?.id, scope) || 'EPSON';
   const targetLabel = resolvedIp ? `LAN ${resolvedIp}` : resolvedPrinter;
   onStatusUpdate(`Sending (${activeWidth}) silently to ${targetLabel}...`);
 
-  const rasterFormat = getLanRasterMode(restaurant?.id);
+  const rasterFormat = getLanRasterMode(restaurant?.id, scope);
   const buffer = await buildEscPosBufferWithLogo(order, restaurant, { rasterFormat });
 
   if (isWindowsDesktopApp() && typeof window.MyfoodcartWindowsPrinter?.printRawEscPosIp === 'function') {

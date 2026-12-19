@@ -17,6 +17,7 @@ export const DEFAULT_TAKE_ORDER_PIN = '3752';
 
 export const OUTLET_PERMISSION_VIEWS = [
   { key: 'pos', label: 'Counter POS', description: 'Take Order & Billing screen' },
+  { key: 'delivery', label: 'Swiggy / Zomato', description: 'Aggregator Order Dashboard & KOT slips' },
   { key: 'kitchen', label: 'Kitchen View', description: 'Standalone Live Kitchen Order Feed' },
   { key: 'desk', label: 'Counter Desk', description: 'Split POS + Kitchen screen' },
   { key: 'reports', label: 'Reports', description: 'Sales, Cash & Online audit' },
@@ -32,10 +33,12 @@ function isNonCocOutlet(outletId = '') {
 }
 
 export function getDefaultOutletPermissions(outletId = '', defaultView = 'customer') {
-  const isPosOutlet = isNonCocOutlet(outletId) || defaultView === 'pos';
+  const isNonCoc = isNonCocOutlet(outletId);
+  const isPosOutlet = isNonCoc || defaultView === 'pos';
   return {
     cashier: {
       pos: true,
+      delivery: isNonCoc,
       kitchen: isPosOutlet,
       desk: !isPosOutlet,
       reports: false,
@@ -46,6 +49,7 @@ export function getDefaultOutletPermissions(outletId = '', defaultView = 'custom
     },
     admin: {
       pos: true,
+      delivery: isNonCoc,
       kitchen: true,
       desk: true,
       reports: true,
@@ -75,8 +79,10 @@ export function normalizeOutletPermissions(rawPermissions, outletId = '', defaul
 
 export function canRoleAccessView(outlet, role, view) {
   if (!view || view === 'customer') return true;
+  if (view === 'delivery' && !isNonCocOutlet(outlet?.id)) return false;
   if (role === 'master') return true;
   if (!outlet || (role !== 'admin' && role !== 'cashier')) return false;
+  if (view === 'delivery' && isNonCocOutlet(outlet.id)) return true;
   const defaultView = outlet.defaultView === 'pos' || isNonCocOutlet(outlet.id) ? 'pos' : 'customer';
   const perms = normalizeOutletPermissions(outlet.permissions, outlet.id, defaultView);
   return Boolean(perms[role]?.[view]);

@@ -1,0 +1,625 @@
+// deliverySandboxService.js - Live Swiggy & Zomato order + price storage synced with Firebase RTDB
+// with instant localStorage + BroadcastChannel caching for zero-lag counter & kitchen workflows.
+import { rtdb } from './firebaseConfig';
+import { ref, onValue, set, update, remove, get } from 'firebase/database';
+
+const DELIVERY_ORDERS_PREFIX = 'mfc_local_delivery_orders_v1_';
+const DELIVERY_PRICES_PREFIX = 'mfc_local_delivery_prices_v1_';
+const DELIVERY_CHANNEL_NAME = 'mfc_local_delivery_channel_v1';
+
+function sanitizeForRtdb(value) {
+  if (Array.isArray(value)) {
+    return value.map(item => sanitizeForRtdb(item)).filter(item => item !== undefined);
+  }
+  if (value && typeof value === 'object') {
+    const out = {};
+    Object.entries(value).forEach(([k, v]) => {
+      if (v !== undefined) {
+        out[k] = sanitizeForRtdb(v);
+      }
+    });
+    return out;
+  }
+  return value === undefined ? null : value;
+}
+
+function getOrdersRtdbPath(outletId = 'mysuru-express') {
+  return `deliveryOrders/${outletId || 'mysuru-express'}`;
+}
+
+function getPricesRtdbPath(outletId = 'mysuru-express') {
+  return `deliveryMenuPrices/${outletId || 'mysuru-express'}`;
+}
+
+function sortDeliveryOrdersNewest(orders = []) {
+  return [...orders].sort((a, b) => {
+    const ta = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const tb = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
+    return tb - ta;
+  });
+}
+
+function writeOrdersCacheOnly(orders, outletId = 'mysuru-express') {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(getOrdersStorageKey(outletId), JSON.stringify(orders));
+  } catch (err) {
+    console.warn('Could not cache delivery orders:', err);
+  }
+}
+
+function writePricesCacheOnly(priceMap, outletId = 'mysuru-express') {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(getPricesStorageKey(outletId), JSON.stringify(priceMap));
+  } catch (err) {
+    console.warn('Could not cache delivery price map:', err);
+  }
+}
+
+let deliveryChannel = null;
+try {
+  if (typeof window !== 'undefined' && window.BroadcastChannel) {
+    deliveryChannel = new BroadcastChannel(DELIVERY_CHANNEL_NAME);
+  }
+} catch {
+  // Ignore BroadcastChannel unavailability
+}
+
+function getOrdersStorageKey(outletId = 'mysuru-express') {
+  return `${DELIVERY_ORDERS_PREFIX}${outletId}`;
+}
+
+function getPricesStorageKey(outletId = 'mysuru-express') {
+  return `${DELIVERY_PRICES_PREFIX}${outletId}`;
+}
+
+export function normalizeDeliveryPlatform(platform) {
+  return String(platform || '').trim().toLowerCase() === 'zomato' ? 'zomato' : 'swiggy';
+}
+
+export function isDeliveryOrder(order) {
+  if (!order) return false;
+  const src = String(order.orderSource || order.platform || '').trim().toLowerCase();
+  return order.orderType === 'delivery' || src === 'swiggy' || src === 'zomato';
+}
+
+export function getOrderPaymentChannel(order) {
+  const src = String(order?.orderSource || order?.platform || '').trim().toLowerCase();
+  if (src === 'swiggy') return 'swiggy';
+  if (src === 'zomato') return 'zomato';
+  if (order?.paymentMethod === 'cash') return 'cash';
+  if (order?.paymentMethod === 'upi') return 'upi';
+  return 'unmarked';
+}
+
+export function getOrderPaymentLabel(order) {
+  const ch = getOrderPaymentChannel(order);
+  if (ch === 'swiggy') return 'SWIGGY';
+  if (ch === 'zomato') return 'ZOMATO';
+  if (ch === 'cash') return 'CASH';
+  if (ch === 'upi') return 'UPI';
+  return 'UNMARKED';
+}
+
+export async function syncDeliveryOrdersFromCloud(outletId = 'mysuru-express') {
+  try {
+    const snap = await get(ref(rtdb, getOrdersRtdbPath(outletId)));
+    const val = snap.val();
+    const list = val && typeof val === 'object'
+      ? sortDeliveryOrdersNewest(Object.values(val).filter(Boolean))
+      : [];
+    writeOrdersCacheOnly(list, outletId);
+    return list;
+  } catch (err) {
+    console.warn('Could not sync delivery orders from Firebase RTDB:', err?.message || err);
+    return getLocalDeliveryOrders(outletId);
+  }
+}
+
+export function getLocalDeliveryOrders(outletId = 'mysuru-express') {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(getOrdersStorageKey(outletId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalDeliveryOrders(orders, outletId = 'mysuru-express') {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(getOrdersStorageKey(outletId), JSON.stringify(orders));
+  } catch (err) {
+    console.warn('Could not save local delivery orders:', err);
+  }
+  const detail = { type: 'orders', outletId };
+  window.dispatchEvent(new CustomEvent('local-delivery-updated', { detail }));
+  if (deliveryChannel) {
+    try {
+      deliveryChannel.postMessage(detail);
+    } catch {
+      // Ignore BroadcastChannel post error
+    }
+  }
+}
+
+function getLocalDateKey(dateInput = new Date()) {
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function getNextPlatformToken(platform, existingOrders) {
+  const norm = normalizeDeliveryPlatform(platform);
+  const prefix = norm === 'zomato' ? 'ZOM' : 'SWG';
+  const todayKey = getLocalDateKey(new Date());
+  const todaysPlatformOrders = existingOrders.filter(o => {
+    if (normalizeDeliveryPlatform(o.platform || o.orderSource) !== norm) return false;
+    return o.createdAt && getLocalDateKey(o.createdAt) === todayKey;
+  });
+
+  let maxNum = 0;
+  todaysPlatformOrders.forEach(o => {
+    const match = String(o.id || '').match(/(\d+)$/);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      if (!Number.isNaN(n) && n > maxNum) maxNum = n;
+    }
+  });
+
+  const nextNum = Math.max(todaysPlatformOrders.length, maxNum) + 1;
+  return `${prefix}-${String(nextNum).padStart(2, '0')}`;
+}
+
+export function placeLocalDeliveryOrder({
+  restaurantId = 'mysuru-express',
+  platform = 'swiggy',
+  platformOrderId = '',
+  customerName = '',
+  customerPhone = '',
+  items = [],
+  totalAmount = 0,
+  subtotalAmount = null,
+  packagingCharge = 0,
+  packagingCount = 0,
+  discountType = null,
+  discountValue = 0,
+  discountAmount = 0,
+  notes = '',
+  status = 'preparing',
+  isSampleDemo = false
+}) {
+  const normPlatform = normalizeDeliveryPlatform(platform);
+  const existing = getLocalDeliveryOrders(restaurantId);
+  const tokenId = getNextPlatformToken(normPlatform, existing);
+  const cleanSubtotal = subtotalAmount !== null && subtotalAmount !== undefined
+    ? Number(subtotalAmount)
+    : Number(totalAmount);
+
+  const newOrder = {
+    id: tokenId,
+    restaurantId,
+    platform: normPlatform,
+    orderSource: normPlatform,
+    orderType: 'delivery',
+    platformOrderId: String(platformOrderId || '').trim(),
+    customerName: String(customerName || '').trim(),
+    customerPhone: String(customerPhone || '').trim(),
+    paymentMethod: 'aggregator',
+    paymentLabel: 'PREPAID ONLINE',
+    items,
+    subtotalAmount: cleanSubtotal,
+    packagingCount: Number(packagingCount) || 0,
+    packagingCharge: Number(packagingCharge) || 0,
+    discountType: discountAmount > 0 ? discountType : null,
+    discountValue: discountAmount > 0 ? Number(discountValue) || 0 : 0,
+    discountAmount: Math.max(0, Number(discountAmount) || 0),
+    totalAmount: Math.max(0, Number(totalAmount) || 0),
+    notes: String(notes || '').trim(),
+    status,
+    ...(isSampleDemo ? { isSampleDemo: true } : {}),
+    createdAt: new Date().toISOString()
+  };
+
+  saveLocalDeliveryOrders([newOrder, ...existing], restaurantId);
+  try {
+    set(ref(rtdb, `${getOrdersRtdbPath(restaurantId)}/${tokenId}`), sanitizeForRtdb(newOrder)).catch((err) => {
+      console.warn('Could not sync delivery order to Firebase RTDB:', err?.message || err);
+    });
+  } catch (err) {
+    console.warn('Delivery order Firebase write skipped:', err?.message || err);
+  }
+  return newOrder;
+}
+
+export function seedSampleDeliveryOrders(outletId = 'mysuru-express') {
+  const existing = getLocalDeliveryOrders(outletId);
+  const now = Date.now();
+  const samples = [
+    {
+      id: 'SWG-901',
+      restaurantId: outletId,
+      platform: 'swiggy',
+      orderSource: 'swiggy',
+      orderType: 'delivery',
+      platformOrderId: '198472610',
+      customerName: 'Karthik Rao',
+      customerPhone: '+91 98*** **412',
+      paymentMethod: 'aggregator',
+      paymentLabel: 'PREPAID ONLINE',
+      items: [
+        { id: 'demo-1', name: 'Masala Dosa', price: 95, quantity: 2 },
+        { id: 'demo-2', name: 'Filter Coffee', price: 35, quantity: 2 },
+        { id: 'delivery-packaging', name: 'Packaging Box', price: 10, quantity: 2 }
+      ],
+      subtotalAmount: 280,
+      packagingCount: 2,
+      packagingCharge: 20,
+      discountAmount: 0,
+      totalAmount: 280,
+      notes: 'Make dosas crispy, pack chutney separately',
+      status: 'new',
+      isSampleDemo: true,
+      createdAt: new Date(now - 90 * 1000).toISOString()
+    },
+    {
+      id: 'ZOM-902',
+      restaurantId: outletId,
+      platform: 'zomato',
+      orderSource: 'zomato',
+      orderType: 'delivery',
+      platformOrderId: '5401928374',
+      customerName: 'Ananya Sharma',
+      customerPhone: '+91 97*** **809',
+      paymentMethod: 'aggregator',
+      paymentLabel: 'PREPAID ONLINE',
+      items: [
+        { id: 'demo-3', name: 'Idli Vada Combo', price: 80, quantity: 2 },
+        { id: 'demo-4', name: 'Veg Manchow Soup', price: 120, quantity: 1 },
+        { id: 'delivery-packaging', name: 'Packaging Box', price: 10, quantity: 1 }
+      ],
+      subtotalAmount: 290,
+      packagingCount: 1,
+      packagingCharge: 10,
+      discountAmount: 0,
+      totalAmount: 290,
+      notes: 'Less spicy soup, add extra sambar',
+      status: 'preparing',
+      isSampleDemo: true,
+      createdAt: new Date(now - 7 * 60 * 1000).toISOString()
+    },
+    {
+      id: 'SWG-903',
+      restaurantId: outletId,
+      platform: 'swiggy',
+      orderSource: 'swiggy',
+      orderType: 'delivery',
+      platformOrderId: '198471902',
+      customerName: 'Praveen Gowda',
+      customerPhone: '+91 99*** **215',
+      paymentMethod: 'aggregator',
+      paymentLabel: 'PREPAID ONLINE',
+      items: [
+        { id: 'demo-5', name: 'Gobi Fried Rice', price: 150, quantity: 1 },
+        { id: 'demo-6', name: 'Paneer Momos (Fried)', price: 140, quantity: 1 }
+      ],
+      subtotalAmount: 290,
+      packagingCount: 0,
+      packagingCharge: 0,
+      discountAmount: 0,
+      totalAmount: 290,
+      notes: 'Rider arrived at counter',
+      status: 'ready',
+      isSampleDemo: true,
+      createdAt: new Date(now - 13 * 60 * 1000).toISOString()
+    }
+  ];
+
+  const existingIds = new Set(existing.map(o => o.id));
+  const newSamples = samples.filter(s => !existingIds.has(s.id));
+  const merged = [...newSamples, ...existing];
+  saveLocalDeliveryOrders(merged, outletId);
+  newSamples.forEach(s => {
+    try {
+      set(ref(rtdb, `${getOrdersRtdbPath(outletId)}/${s.id}`), sanitizeForRtdb(s)).catch(() => {});
+    } catch {
+      // Ignore Firebase demo sync error
+    }
+  });
+  return merged;
+}
+
+export function updateLocalDeliveryOrderStatus(orderId, nextStatus, outletId = 'mysuru-express') {
+  const existing = getLocalDeliveryOrders(outletId);
+  const updatedAt = new Date().toISOString();
+  const updated = existing.map(o => (
+    o.id === orderId ? { ...o, status: nextStatus, updatedAt } : o
+  ));
+  saveLocalDeliveryOrders(updated, outletId);
+  try {
+    update(ref(rtdb, `${getOrdersRtdbPath(outletId)}/${orderId}`), {
+      status: nextStatus,
+      updatedAt
+    }).catch((err) => {
+      console.warn('Could not update delivery order status in Firebase RTDB:', err?.message || err);
+    });
+  } catch {
+    // Ignore Firebase write error
+  }
+}
+
+export function deleteLocalDeliveryOrder(orderId, outletId = 'mysuru-express') {
+  const existing = getLocalDeliveryOrders(outletId);
+  const filtered = existing.filter(o => o.id !== orderId);
+  saveLocalDeliveryOrders(filtered, outletId);
+  try {
+    remove(ref(rtdb, `${getOrdersRtdbPath(outletId)}/${orderId}`)).catch(() => {});
+  } catch {
+    // Ignore Firebase delete error
+  }
+}
+
+export function clearLocalDeliveryOrders(outletId = 'mysuru-express') {
+  saveLocalDeliveryOrders([], outletId);
+  try {
+    remove(ref(rtdb, getOrdersRtdbPath(outletId))).catch(() => {});
+  } catch {
+    // Ignore Firebase clear error
+  }
+}
+
+export function clearCompletedDeliveryOrders(outletId = 'mysuru-express') {
+  const existing = getLocalDeliveryOrders(outletId);
+  const completedIds = existing.filter(o => o.status === 'completed').map(o => o.id).filter(Boolean);
+  const activeOnly = existing.filter(o => o.status !== 'completed');
+  saveLocalDeliveryOrders(activeOnly, outletId);
+  completedIds.forEach(id => {
+    try {
+      remove(ref(rtdb, `${getOrdersRtdbPath(outletId)}/${id}`)).catch(() => {});
+    } catch {
+      // Ignore Firebase remove error
+    }
+  });
+}
+
+// =========================================================================
+// PER-DISH SEPARATE SWIGGY & ZOMATO PRICING (LOCAL ONLY)
+// =========================================================================
+
+export function getLocalDeliveryPriceMap(outletId = 'mysuru-express') {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(getPricesStorageKey(outletId));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveLocalDeliveryPriceMap(priceMap, outletId = 'mysuru-express') {
+  if (typeof window === 'undefined') return;
+  const clean = priceMap && typeof priceMap === 'object' ? priceMap : {};
+  try {
+    localStorage.setItem(getPricesStorageKey(outletId), JSON.stringify(clean));
+  } catch (err) {
+    console.warn('Could not save local delivery price map:', err);
+  }
+  try {
+    set(ref(rtdb, getPricesRtdbPath(outletId)), sanitizeForRtdb(clean)).catch((err) => {
+      console.warn('Could not sync delivery prices to Firebase RTDB:', err?.message || err);
+    });
+  } catch {
+    // Ignore Firebase write error
+  }
+  const detail = { type: 'prices', outletId };
+  window.dispatchEvent(new CustomEvent('local-delivery-updated', { detail }));
+  if (deliveryChannel) {
+    try {
+      deliveryChannel.postMessage(detail);
+    } catch {
+      // Ignore BroadcastChannel post error
+    }
+  }
+}
+
+export function setDishDeliveryPrice(dishId, { swiggyPrice, zomatoPrice }, outletId = 'mysuru-express') {
+  if (!dishId) return {};
+  const map = getLocalDeliveryPriceMap(outletId);
+  const prev = map[dishId] && typeof map[dishId] === 'object' ? map[dishId] : {};
+  const nextEntry = { ...prev };
+
+  if (swiggyPrice !== undefined) {
+    const n = Number(swiggyPrice);
+    if (swiggyPrice === '' || swiggyPrice === null || !Number.isFinite(n) || n <= 0) {
+      delete nextEntry.swiggyPrice;
+    } else {
+      nextEntry.swiggyPrice = Math.round(n);
+    }
+  }
+
+  if (zomatoPrice !== undefined) {
+    const n = Number(zomatoPrice);
+    if (zomatoPrice === '' || zomatoPrice === null || !Number.isFinite(n) || n <= 0) {
+      delete nextEntry.zomatoPrice;
+    } else {
+      nextEntry.zomatoPrice = Math.round(n);
+    }
+  }
+
+  const nextMap = { ...map };
+  if (nextEntry.swiggyPrice || nextEntry.zomatoPrice) {
+    nextMap[dishId] = nextEntry;
+  } else {
+    delete nextMap[dishId];
+  }
+
+  saveLocalDeliveryPriceMap(nextMap, outletId);
+  return nextMap;
+}
+
+export function applyBulkDeliveryMarkup({
+  dishes = [],
+  platform = 'both', // 'swiggy' | 'zomato' | 'both'
+  percentMarkup = 0,
+  roundTo = 5,
+  outletId = 'mysuru-express'
+}) {
+  const map = getLocalDeliveryPriceMap(outletId);
+  const nextMap = { ...map };
+  const pct = Number(percentMarkup) || 0;
+  const step = Math.max(1, Number(roundTo) || 1);
+
+  dishes.forEach(dish => {
+    const base = Number(dish?.price) || 0;
+    if (!dish?.id || base <= 0) return;
+    const raw = base * (1 + pct / 100);
+    const rounded = step > 1 ? Math.ceil(raw / step) * step : Math.round(raw);
+    const prev = nextMap[dish.id] && typeof nextMap[dish.id] === 'object' ? { ...nextMap[dish.id] } : {};
+
+    if (platform === 'swiggy' || platform === 'both') {
+      prev.swiggyPrice = rounded;
+    }
+    if (platform === 'zomato' || platform === 'both') {
+      prev.zomatoPrice = rounded;
+    }
+    nextMap[dish.id] = prev;
+  });
+
+  saveLocalDeliveryPriceMap(nextMap, outletId);
+  return nextMap;
+}
+
+export function getDishDeliveryPricing(dish, platform = 'swiggy', priceMap = {}) {
+  const norm = normalizeDeliveryPlatform(platform);
+  const counterPrice = Number(dish?.price) || 0;
+  const entry = priceMap && dish?.id ? priceMap[dish.id] : null;
+  const customPrice = entry ? Number(entry[`${norm}Price`]) : NaN;
+  const hasCustomPrice = Number.isFinite(customPrice) && customPrice > 0;
+  return {
+    price: hasCustomPrice ? customPrice : counterPrice,
+    counterPrice,
+    hasCustomPrice
+  };
+}
+
+export function computeTodayDeliveryStats(orders = []) {
+  const todayStr = new Date().toDateString();
+  const todayList = orders.filter(
+    o => !o.createdAt || new Date(o.createdAt).toDateString() === todayStr
+  );
+  const validToday = todayList.filter(o => o.status !== 'cancelled');
+  const swiggy = validToday.filter(o => (o.platform || o.orderSource) === 'swiggy');
+  const zomato = validToday.filter(o => (o.platform || o.orderSource) === 'zomato');
+  const swiggyTotal = swiggy.reduce((s, o) => s + (Number(o.totalAmount) || 0), 0);
+  const zomatoTotal = zomato.reduce((s, o) => s + (Number(o.totalAmount) || 0), 0);
+  return {
+    todayCount: validToday.length,
+    totalRevenue: swiggyTotal + zomatoTotal,
+    packagingTotal: validToday.reduce((s, o) => s + (Number(o.packagingCharge) || 0), 0),
+    newCount: todayList.filter(o => o.status === 'new').length,
+    preparingCount: todayList.filter(o => !o.status || o.status === 'preparing').length,
+    readyCount: todayList.filter(o => o.status === 'ready').length,
+    completedCount: todayList.filter(o => o.status === 'completed').length,
+    cancelledCount: todayList.filter(o => o.status === 'cancelled').length,
+    swiggyCount: swiggy.length,
+    swiggyTotal,
+    zomatoCount: zomato.length,
+    zomatoTotal
+  };
+}
+
+export function subscribeToLocalDelivery(outletId, onUpdate) {
+  if (typeof window === 'undefined' || !onUpdate) return () => {};
+
+  const emitSnapshot = (source = 'local') => {
+    onUpdate({
+      orders: getLocalDeliveryOrders(outletId),
+      priceMap: getLocalDeliveryPriceMap(outletId),
+      source
+    });
+  };
+
+  const handleCustom = (e) => {
+    if (!e?.detail?.outletId || e.detail.outletId === outletId) {
+      emitSnapshot('local');
+    }
+  };
+
+  const handleStorage = (e) => {
+    if (e.key === getOrdersStorageKey(outletId) || e.key === getPricesStorageKey(outletId)) {
+      emitSnapshot('storage');
+    }
+  };
+
+  const handleChannel = (e) => {
+    if (!e?.data?.outletId || e.data.outletId === outletId) {
+      emitSnapshot('channel');
+    }
+  };
+
+  window.addEventListener('local-delivery-updated', handleCustom);
+  window.addEventListener('storage', handleStorage);
+  if (deliveryChannel) {
+    deliveryChannel.addEventListener('message', handleChannel);
+  }
+
+  let unsubOrders = null;
+  let unsubPrices = null;
+  try {
+    unsubOrders = onValue(
+      ref(rtdb, getOrdersRtdbPath(outletId)),
+      (snapshot) => {
+        const val = snapshot.val();
+        const remoteList = val && typeof val === 'object'
+          ? sortDeliveryOrdersNewest(Object.values(val).filter(Boolean))
+          : [];
+        writeOrdersCacheOnly(remoteList, outletId);
+        onUpdate({
+          orders: remoteList,
+          priceMap: getLocalDeliveryPriceMap(outletId),
+          source: 'firebase'
+        });
+      },
+      (err) => {
+        console.warn('Delivery orders RTDB listener fallback to local:', err?.message || err);
+      }
+    );
+
+    unsubPrices = onValue(
+      ref(rtdb, getPricesRtdbPath(outletId)),
+      (snapshot) => {
+        const val = snapshot.val();
+        const remoteMap = val && typeof val === 'object' ? val : {};
+        writePricesCacheOnly(remoteMap, outletId);
+        onUpdate({
+          orders: getLocalDeliveryOrders(outletId),
+          priceMap: remoteMap,
+          source: 'firebase'
+        });
+      },
+      (err) => {
+        console.warn('Delivery price map RTDB listener fallback to local:', err?.message || err);
+      }
+    );
+  } catch (err) {
+    console.warn('Delivery Firebase subscription init failed:', err?.message || err);
+  }
+
+  return () => {
+    window.removeEventListener('local-delivery-updated', handleCustom);
+    window.removeEventListener('storage', handleStorage);
+    if (deliveryChannel) {
+      deliveryChannel.removeEventListener('message', handleChannel);
+    }
+    if (typeof unsubOrders === 'function') unsubOrders();
+    if (typeof unsubPrices === 'function') unsubPrices();
+  };
+}

@@ -201,7 +201,7 @@ function applyOfflineQueueToOrders(cloudOrders, outletId = null) {
     }
   });
 
-  merged.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  merged.sort((a, b) => (Date.parse(b?.createdAt || '') || 0) - (Date.parse(a?.createdAt || '') || 0));
   return merged;
 }
 
@@ -330,17 +330,61 @@ function normalizeFirebaseOrders(val, scopeOutletId = null) {
   return list;
 }
 
+const memoryOrdersStore = new Map();
+const pendingCacheTimers = new Map();
+
+function safeCacheOrders(storageKey, orders) {
+  const safeList = Array.isArray(orders) ? orders : [];
+  memoryOrdersStore.set(storageKey, safeList);
+  if (typeof window === 'undefined') return;
+
+  // Schedule compact localStorage backup asynchronously so 2,000+ orders never stall UI rendering.
+  const prevTimer = pendingCacheTimers.get(storageKey);
+  if (prevTimer) clearTimeout(prevTimer);
+
+  const timer = setTimeout(() => {
+    pendingCacheTimers.delete(storageKey);
+    try {
+      const compactLimit = storageKey === STORAGE_KEY ? 150 : 250;
+      const subset = safeList.length > compactLimit ? safeList.slice(0, compactLimit) : safeList;
+      localStorage.setItem(storageKey, JSON.stringify(subset));
+    } catch {
+      try {
+        LEGACY_STORAGE_KEYS.forEach(oldKey => localStorage.removeItem(oldKey));
+        if (storageKey !== STORAGE_KEY) {
+          localStorage.removeItem(STORAGE_KEY);
+        }
+        const recent = safeList.slice(0, 60);
+        localStorage.setItem(storageKey, JSON.stringify(recent));
+      } catch {
+        try {
+          localStorage.removeItem(storageKey);
+        } catch {
+          // Ignore unrecoverable storage quota errors; RAM cache remains complete
+        }
+      }
+    }
+  }, 0);
+  pendingCacheTimers.set(storageKey, timer);
+}
+
 export function getAllOrders(outletId = null) {
+  const storageKey = getStorageKey(outletId);
+  if (memoryOrdersStore.has(storageKey)) {
+    return memoryOrdersStore.get(storageKey);
+  }
   if (typeof window === 'undefined') return INITIAL_ORDERS;
   try {
     LEGACY_STORAGE_KEYS.forEach(oldKey => localStorage.removeItem(oldKey));
-    const storageKey = getStorageKey(outletId);
     const raw = localStorage.getItem(storageKey);
     if (!raw) {
-      localStorage.setItem(storageKey, JSON.stringify(INITIAL_ORDERS));
+      safeCacheOrders(storageKey, INITIAL_ORDERS);
       return INITIAL_ORDERS;
     }
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    const list = Array.isArray(parsed) ? parsed : INITIAL_ORDERS;
+    memoryOrdersStore.set(storageKey, list);
+    return list;
   } catch (err) {
     console.error('Failed to load orders', err);
     return INITIAL_ORDERS;
@@ -348,21 +392,28 @@ export function getAllOrders(outletId = null) {
 }
 
 function persistLocalOrders(orders, outletId = null) {
-  if (typeof window === 'undefined') return;
   const storageKey = getStorageKey(outletId);
-  localStorage.setItem(storageKey, JSON.stringify(orders));
+  safeCacheOrders(storageKey, orders);
+  if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent('coc-orders-updated'));
   if (channel) {
-    channel.postMessage({ type: 'ORDERS_UPDATED', outletId: outletId || 'all', timestamp: Date.now() });
+    try {
+      channel.postMessage({ type: 'ORDERS_UPDATED', outletId: outletId || 'all', timestamp: Date.now() });
+    } catch {
+      // Ignore BroadcastChannel error
+    }
   }
 }
 
 function mirrorUpdateToAllOrdersStore(updatedOrder, removedId = null) {
   if (typeof window === 'undefined') return;
   try {
-    const rawAll = localStorage.getItem(STORAGE_KEY);
-    if (!rawAll) return;
-    const allList = JSON.parse(rawAll);
+    let allList = memoryOrdersStore.get(STORAGE_KEY);
+    if (!Array.isArray(allList)) {
+      const rawAll = localStorage.getItem(STORAGE_KEY);
+      if (!rawAll) return;
+      allList = JSON.parse(rawAll);
+    }
     if (!Array.isArray(allList)) return;
     let nextAll;
     if (removedId) {
@@ -375,7 +426,7 @@ function mirrorUpdateToAllOrdersStore(updatedOrder, removedId = null) {
     } else {
       return;
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(nextAll));
+    safeCacheOrders(STORAGE_KEY, nextAll);
   } catch {
     // Ignore cache mirror failure
   }
@@ -673,7 +724,7 @@ export function subscribeToOrders(callback, outletId = null) {
       const val = snapshot.val();
       const cloudList = val ? normalizeFirebaseOrders(val, outletId) : [];
       const orderList = applyOfflineQueueToOrders(cloudList, outletId);
-      localStorage.setItem(storageKey, JSON.stringify(orderList));
+      safeCacheOrders(storageKey, orderList);
       callback(orderList);
     }, (err) => {
       console.warn('Realtime cloud listener note:', err.message);

@@ -2745,6 +2745,10 @@ select {
   gap: 0.65rem;
 }
 
+.statement-summary-strip.with-aggregators {
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+}
+
 .statement-summary-cell {
   background: #FFFFFF;
   border: 1px solid var(--color-border);
@@ -3778,6 +3782,16 @@ select {
   gap: 0.75rem;
 }
 
+.payment-mode-boxes.with-aggregators {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 900px) {
+  .payment-mode-boxes.with-aggregators {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .payment-mode-box {
   border-radius: 12px;
   padding: 0.8rem 0.95rem;
@@ -3792,6 +3806,16 @@ select {
 .payment-mode-box.upi {
   background: linear-gradient(135deg, #FFFFFF 55%, #EFF6FF);
   border-left: 4px solid #2563EB;
+}
+
+.payment-mode-box.swiggy {
+  background: linear-gradient(135deg, #FFFFFF 55%, #FFF7ED);
+  border-left: 4px solid #EA580C;
+}
+
+.payment-mode-box.zomato {
+  background: linear-gradient(135deg, #FFFFFF 55%, #FEF2F2);
+  border-left: 4px solid #DC2626;
 }
 
 .payment-mode-top {
@@ -3818,6 +3842,14 @@ select {
   color: #1D4ED8;
 }
 
+.payment-mode-tag.swiggy {
+  color: #C2410C;
+}
+
+.payment-mode-tag.zomato {
+  color: #B91C1C;
+}
+
 .payment-mode-pct {
   font-size: 0.76rem;
   font-weight: 900;
@@ -3829,6 +3861,14 @@ select {
 
 .payment-mode-pct.upi {
   color: #1D4ED8;
+}
+
+.payment-mode-pct.swiggy {
+  color: #C2410C;
+}
+
+.payment-mode-pct.zomato {
+  color: #B91C1C;
 }
 
 .payment-mode-val {
@@ -3881,6 +3921,14 @@ select {
   background: #2563EB;
 }
 
+.payment-split-seg.swiggy {
+  background: #EA580C;
+}
+
+.payment-split-seg.zomato {
+  background: #DC2626;
+}
+
 .payment-split-legend,
 .chart-split-legend {
   display: flex;
@@ -3890,6 +3938,7 @@ select {
   font-size: 0.72rem;
   font-weight: 700;
   color: #57534E;
+  flex-wrap: wrap;
 }
 
 .payment-split-legend .dot,
@@ -3907,6 +3956,14 @@ select {
 
 .dot.upi {
   background: #2563EB;
+}
+
+.dot.swiggy {
+  background: #EA580C;
+}
+
+.dot.zomato {
+  background: #DC2626;
 }
 
 .payment-donut-panel {
@@ -4008,6 +4065,12 @@ select {
   background: linear-gradient(180deg, #60A5FA 0%, #2563EB 100%);
 }
 
+.chart-bar-column.aggregator {
+  width: 45%;
+  max-width: 90px;
+  background: linear-gradient(180deg, #FB923C 0%, #DC2626 100%);
+}
+
 .chart-bar-column.empty {
   opacity: 0.25;
 }
@@ -4038,6 +4101,18 @@ select {
   background: #DBEAFE;
   color: #1E40AF;
   border: 1px solid #93C5FD;
+}
+
+.ledger-pay-badge.swiggy {
+  background: #FFEDD5;
+  color: #9A3412;
+  border: 1px solid #FDBA74;
+}
+
+.ledger-pay-badge.zomato {
+  background: #FEE2E2;
+  color: #991B1B;
+  border: 1px solid #FCA5A5;
 }
 
 .ledger-pay-badge.unmarked {
@@ -7820,4 +7895,1219 @@ select {
   background: rgba(255, 255, 255, 0.1);
   border-color: rgba(255, 255, 255, 0.22);
   color: rgba(255, 255, 255, 0.94);
+}
+
+.btn-admin-nav.delivery-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #FFFFFF;
+}
+
+.mobile-header-icon-btn.delivery:hover {
+  background: rgba(197, 168, 128, 0.25);
+  border-color: var(--color-gold);
+}
+
+/* ============================================================================
+   PETPOOJA-STYLE SWIGGY & ZOMATO ONLINE ORDER HUB
+   ============================================================================ */
+.delivery-local-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #F59E0B;
+}
+
+.petpooja-board-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.petpooja-kpi-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.petpooja-platform-kpis {
+  display: flex;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.petpooja-kpi-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 122px;
+  padding: 0.55rem 0.85rem;
+  border-radius: 12px;
+  background: #FFFFFF;
+  border: 1.5px solid #E5DCCB;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.petpooja-kpi-card .kpi-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #78716C;
+}
+
+.petpooja-kpi-card .kpi-val {
+  font-size: 0.92rem;
+  color: #1C1917;
+  margin-top: 0.1rem;
+}
+
+.petpooja-kpi-card .kpi-sub {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #57534E;
+}
+
+.petpooja-kpi-card.all.active {
+  background: #1C1917;
+  border-color: #1C1917;
+  color: #FFFFFF;
+}
+
+.petpooja-kpi-card.all.active .kpi-label,
+.petpooja-kpi-card.all.active .kpi-val,
+.petpooja-kpi-card.all.active .kpi-sub {
+  color: #FFFFFF;
+}
+
+.petpooja-kpi-card.swiggy.active {
+  background: linear-gradient(135deg, #FFF7ED 0%, #FFEDD5 100%);
+  border-color: #FC8019;
+}
+
+.petpooja-kpi-card.swiggy.active .kpi-label,
+.petpooja-kpi-card.swiggy.active .kpi-sub {
+  color: #C2410C;
+}
+
+.petpooja-kpi-card.zomato.active {
+  background: linear-gradient(135deg, #FEF2F2 0%, #FEE2E2 100%);
+  border-color: #E23744;
+}
+
+.petpooja-kpi-card.zomato.active .kpi-label,
+.petpooja-kpi-card.zomato.active .kpi-sub {
+  color: #B91C1C;
+}
+
+.petpooja-board-search-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1;
+  min-width: 240px;
+  max-width: 440px;
+}
+
+.petpooja-mobile-stage-tabs {
+  display: none;
+  gap: 0.45rem;
+}
+
+.petpooja-stage-tab {
+  flex: 1;
+  padding: 0.5rem 0.65rem;
+  border-radius: 10px;
+  border: 1.5px solid #E5DCCB;
+  background: #FFFFFF;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #57534E;
+}
+
+.petpooja-stage-tab.active.preparing {
+  background: #FFF7ED;
+  border-color: #EA580C;
+  color: #C2410C;
+}
+
+.petpooja-stage-tab.active.ready {
+  background: #ECFDF5;
+  border-color: #059669;
+  color: #065F46;
+}
+
+.petpooja-stage-tab.active.completed {
+  background: #F5F5F4;
+  border-color: #44403C;
+  color: #1C1917;
+}
+
+.petpooja-kanban-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem;
+  align-items: start;
+}
+
+.petpooja-kanban-col {
+  background: #F7F3EB;
+  border: 1px solid #E6DEC9;
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 440px;
+}
+
+.petpooja-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.65rem 0.9rem;
+  font-size: 0.82rem;
+  color: #FFFFFF;
+}
+
+.petpooja-col-head.preparing {
+  background: linear-gradient(135deg, #C2410C 0%, #EA580C 100%);
+}
+
+.petpooja-col-head.ready {
+  background: linear-gradient(135deg, #047857 0%, #10B981 100%);
+}
+
+.petpooja-col-head.completed {
+  background: linear-gradient(135deg, #292524 0%, #57534E 100%);
+}
+
+.petpooja-col-count {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.petpooja-col-body {
+  padding: 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  max-height: 68vh;
+  overflow-y: auto;
+}
+
+.petpooja-col-empty {
+  text-align: center;
+  padding: 2rem 0.75rem;
+  font-size: 0.78rem;
+  color: #78716C;
+  border: 1.5px dashed #DDD3BF;
+  border-radius: 10px;
+}
+
+.petpooja-order-card {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid #E7DFD1;
+  border-left: 4px solid #FC8019;
+  box-shadow: 0 2px 6px rgba(28, 25, 23, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.petpooja-order-card.zomato {
+  border-left-color: #E23744;
+}
+
+.petpooja-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.petpooja-token-id {
+  font-size: 0.92rem;
+  color: #1C1917;
+}
+
+.petpooja-platform-ref {
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: #78716C;
+}
+
+.petpooja-timer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  padding: 0.16rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: #F5F5F4;
+  color: #57534E;
+}
+
+.petpooja-timer-badge.delayed {
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+
+.petpooja-order-total {
+  font-size: 0.94rem;
+  color: #1C1917;
+  font-variant-numeric: tabular-nums;
+}
+
+.petpooja-card-items {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.4rem 0;
+  border-top: 1px dashed #EDE6D9;
+  border-bottom: 1px dashed #EDE6D9;
+}
+
+.petpooja-item-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+}
+
+.petpooja-item-qty {
+  font-weight: 800;
+  color: #1C1917;
+  min-width: 24px;
+}
+
+.petpooja-item-name {
+  flex: 1;
+  color: #44403C;
+  font-weight: 600;
+}
+
+.petpooja-item-amt {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #78716C;
+}
+
+.petpooja-card-note {
+  background: #FEF9C3;
+  color: #854D0E;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.28rem 0.5rem;
+  border-radius: 7px;
+}
+
+.petpooja-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.petpooja-stage-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.38rem 0.72rem;
+  border-radius: 8px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #FFFFFF;
+}
+
+.petpooja-stage-btn.ready {
+  background: #059669;
+}
+
+.petpooja-stage-btn.dispatch {
+  background: #1C1917;
+  color: #E8CDA0;
+}
+
+.petpooja-empty-board {
+  background: #FFFFFF;
+  border: 1.5px dashed #DDD3BF;
+  border-radius: 16px;
+  padding: 3rem 1.5rem;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.petpooja-empty-board h3 {
+  margin: 0;
+  font-size: 1.08rem;
+  color: #1C1917;
+}
+
+.petpooja-empty-board p {
+  margin: 0 0 0.35rem;
+  max-width: 440px;
+  font-size: 0.82rem;
+  color: #78716C;
+  line-height: 1.5;
+}
+
+.petpooja-empty-icon {
+  width: 62px;
+  height: 62px;
+  border-radius: 18px;
+  background: #FFF7ED;
+  border: 1.5px solid #FED7AA;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 960px) {
+  .petpooja-mobile-stage-tabs {
+    display: flex;
+  }
+
+  .petpooja-kanban-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .petpooja-kanban-col {
+    display: none;
+    min-height: 300px;
+  }
+
+  .petpooja-kanban-col.mobile-visible {
+    display: flex;
+  }
+}
+
+.delivery-platform-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.65rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid #EDE6D9;
+}
+
+.delivery-platform-pills {
+  display: inline-flex;
+  gap: 0.45rem;
+  background: #F5EFE6;
+  padding: 0.28rem;
+  border-radius: 12px;
+  border: 1px solid #E2D7C5;
+}
+
+.delivery-platform-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.48rem 1.05rem;
+  border-radius: 9px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #57534E;
+  background: transparent;
+  border: 1px solid transparent;
+  transition: all 0.16s ease;
+}
+
+.delivery-platform-btn .platform-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.delivery-platform-btn .platform-dot.swiggy {
+  background: #FC8019;
+}
+
+.delivery-platform-btn .platform-dot.zomato {
+  background: #E23744;
+}
+
+.delivery-platform-btn.swiggy.active {
+  background: linear-gradient(135deg, #EA580C 0%, #FC8019 100%);
+  color: #FFFFFF;
+  box-shadow: 0 3px 10px rgba(252, 128, 25, 0.35);
+}
+
+.delivery-platform-btn.zomato.active {
+  background: linear-gradient(135deg, #B91C1C 0%, #E23744 100%);
+  color: #FFFFFF;
+  box-shadow: 0 3px 10px rgba(226, 55, 68, 0.35);
+}
+
+.delivery-platform-btn.active .platform-dot {
+  background: #FFFFFF;
+}
+
+.delivery-today-mini-stats {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.delivery-today-mini-stats .mini-stat {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+
+.delivery-today-mini-stats .mini-stat.swiggy {
+  background: #FFF7ED;
+  color: #C2410C;
+  border-color: #FED7AA;
+}
+
+.delivery-today-mini-stats .mini-stat.zomato {
+  background: #FEF2F2;
+  color: #B91C1C;
+  border-color: #FECACA;
+}
+
+.delivery-cart-head.swiggy {
+  background: linear-gradient(135deg, #9A3412 0%, #EA580C 100%);
+}
+
+.delivery-cart-head.zomato {
+  background: linear-gradient(135deg, #881337 0%, #E23744 100%);
+}
+
+.delivery-packaging-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #57534E;
+  padding: 0.2rem 0.1rem;
+}
+
+.btn-pos-bill.delivery-submit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
+
+.btn-pos-bill.delivery-submit-btn.swiggy:not(:disabled) {
+  background: linear-gradient(135deg, #EA580C 0%, #FC8019 100%);
+}
+
+.btn-pos-bill.delivery-submit-btn.zomato:not(:disabled) {
+  background: linear-gradient(135deg, #B91C1C 0%, #E23744 100%);
+}
+
+.delivery-slip-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  margin-top: 0.35rem;
+}
+
+.delivery-slip-pill.swiggy {
+  background: #FFEDD5;
+  color: #C2410C;
+  border: 1px solid #FB923C;
+}
+
+.delivery-slip-pill.zomato {
+  background: #FEE2E2;
+  color: #B91C1C;
+  border: 1px solid #F87171;
+}
+
+.delivery-prices-modal {
+  max-width: 720px;
+  width: min(94vw, 720px);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.delivery-modal-topbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1.15rem;
+  background: #1C1917;
+  color: #FFFFFF;
+}
+
+.delivery-modal-topbar h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.delivery-modal-topbar p {
+  margin: 0.2rem 0 0;
+  font-size: 0.75rem;
+  color: #D6D3D1;
+}
+
+.delivery-bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.65rem 1.1rem;
+  background: #FAF6F0;
+  border-bottom: 1px solid #EDE6D9;
+}
+
+.delivery-inline-select,
+.delivery-inline-num {
+  padding: 0.32rem 0.5rem;
+  border-radius: 8px;
+  border: 1px solid #D6CCC2;
+  background: #FFFFFF;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #1C1917;
+}
+
+.delivery-prices-scroll {
+  overflow-y: auto;
+  flex: 1;
+}
+
+.delivery-prices-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.delivery-prices-table th {
+  position: sticky;
+  top: 0;
+  background: #F5EFE6;
+  text-align: left;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #44403C;
+  border-bottom: 1px solid #E2D7C5;
+  z-index: 1;
+}
+
+.delivery-prices-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #F1ECE3;
+  vertical-align: middle;
+}
+
+.delivery-prices-table td strong {
+  display: block;
+  color: #1C1917;
+}
+
+.delivery-prices-table td .sub-cat {
+  font-size: 0.68rem;
+  color: #78716C;
+}
+
+.delivery-price-input {
+  width: 82px;
+  padding: 0.35rem 0.45rem;
+  border-radius: 8px;
+  border: 1.5px solid #D6CCC2;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #1C1917;
+  background: #FFFFFF;
+}
+
+.delivery-price-input.swiggy:focus {
+  outline: none;
+  border-color: #FC8019;
+}
+
+.delivery-price-input.zomato:focus {
+  outline: none;
+  border-color: #E23744;
+}
+
+/* ============================================================================
+   PETPOOJA ONLINE ORDERS DASHBOARD STYLES
+   ============================================================================ */
+.pp-dashboard-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.pp-store-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.pp-store-card {
+  background: #FFFFFF;
+  border: 1.5px solid #E5DCCB;
+  border-radius: 14px;
+  padding: 0.75rem 0.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  transition: all 0.16s ease;
+}
+
+.pp-store-card.swiggy.selected {
+  border-color: #FC8019;
+  background: linear-gradient(135deg, #FFF7ED 0%, #FFFFFF 100%);
+}
+
+.pp-store-card.zomato.selected {
+  border-color: #E23744;
+  background: linear-gradient(135deg, #FEF2F2 0%, #FFFFFF 100%);
+}
+
+.pp-store-card.summary.selected {
+  border-color: #1C1917;
+  background: linear-gradient(135deg, #FAF6F0 0%, #FFFFFF 100%);
+}
+
+.pp-store-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.28rem;
+  text-align: left;
+  background: transparent;
+  padding: 0;
+  border: none;
+}
+
+.pp-store-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  color: #44403C;
+}
+
+.pp-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.pp-live-dot.swiggy {
+  background: #FC8019;
+  box-shadow: 0 0 0 3px rgba(252, 128, 25, 0.22);
+}
+
+.pp-live-dot.zomato {
+  background: #E23744;
+  box-shadow: 0 0 0 3px rgba(226, 55, 68, 0.22);
+}
+
+.pp-status-pill {
+  font-size: 0.63rem;
+  font-weight: 800;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: #DCFCE7;
+  color: #15803D;
+}
+
+.pp-status-pill.dark {
+  background: #292524;
+  color: #E8CDA0;
+}
+
+.pp-store-metrics {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.pp-store-metrics strong {
+  font-size: 1.15rem;
+  color: #1C1917;
+  font-variant-numeric: tabular-nums;
+}
+
+.pp-store-metrics span {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #78716C;
+}
+
+.pp-quick-punch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.42rem 0.72rem;
+  border-radius: 9px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #FFFFFF;
+  flex-shrink: 0;
+}
+
+.pp-quick-punch-pill.swiggy {
+  background: #FC8019;
+}
+
+.pp-quick-punch-pill.zomato {
+  background: #E23744;
+}
+
+.pp-controls-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  background: #FFFFFF;
+  border: 1px solid #E5DCCB;
+  border-radius: 13px;
+  padding: 0.55rem 0.75rem;
+}
+
+.pp-lifecycle-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.pp-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.42rem 0.75rem;
+  border-radius: 9px;
+  font-size: 0.77rem;
+  font-weight: 700;
+  color: #57534E;
+  background: #F5EFE6;
+  border: 1px solid transparent;
+  transition: all 0.15s ease;
+}
+
+.pp-tab-count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: rgba(28, 25, 23, 0.09);
+  font-size: 0.7rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pp-tab-btn.active {
+  background: #1C1917;
+  color: #FFFFFF;
+}
+
+.pp-tab-btn.active .pp-tab-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+}
+
+.pp-tab-btn.tab-new.active {
+  background: #EA580C;
+}
+
+.pp-tab-btn.tab-preparing.active {
+  background: #D97706;
+}
+
+.pp-tab-btn.tab-ready.active {
+  background: #059669;
+}
+
+.pp-controls-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.pp-search-box {
+  position: relative;
+  min-width: 215px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  flex: 1;
+}
+
+.pp-search-box .search-input.pp-search-input {
+  height: 36px;
+  min-height: 36px;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: 0.78rem;
+  line-height: 34px;
+}
+
+.pp-search-clear {
+  position: absolute;
+  right: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #78716C;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pp-layout-toggle {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  background: #F5EFE6;
+  padding: 3px;
+  border-radius: 9px;
+  gap: 3px;
+  box-sizing: border-box;
+}
+
+.pp-layout-btn {
+  height: 30px;
+  width: 30px;
+  padding: 0;
+  border-radius: 7px;
+  color: #57534E;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pp-layout-btn.active {
+  background: #1C1917;
+  color: #E8CDA0;
+}
+
+.pp-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 0.85rem;
+  align-items: start;
+}
+
+.pp-order-card {
+  background: #FFFFFF;
+  border-radius: 13px;
+  border: 1px solid #E5DCCB;
+  overflow: hidden;
+  box-shadow: 0 3px 10px rgba(28, 25, 23, 0.06);
+  display: flex;
+  flex-direction: column;
+}
+
+.pp-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.55rem 0.85rem;
+  color: #FFFFFF;
+}
+
+.pp-card-header.swiggy {
+  background: linear-gradient(135deg, #EA580C 0%, #FC8019 100%);
+}
+
+.pp-card-header.zomato {
+  background: linear-gradient(135deg, #B91C1C 0%, #E23744 100%);
+}
+
+.pp-card-head-left {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.pp-platform-tag {
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  background: rgba(255, 255, 255, 0.22);
+  padding: 0.14rem 0.45rem;
+  border-radius: 6px;
+}
+
+.pp-order-ref {
+  font-size: 0.9rem;
+  letter-spacing: 0.01em;
+}
+
+.pp-sla-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.18rem 0.52rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.pp-sla-badge.level-ok {
+  background: #DCFCE7;
+  color: #166534;
+}
+
+.pp-sla-badge.level-warn {
+  background: #FEF3C7;
+  color: #92400E;
+}
+
+.pp-sla-badge.level-danger {
+  background: #FEE2E2;
+  color: #991B1B;
+}
+
+.pp-sla-badge.level-done {
+  background: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+}
+
+.pp-card-meta {
+  padding: 0.55rem 0.85rem;
+  background: #FAF6F0;
+  border-bottom: 1px solid #EDE6D9;
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+
+.pp-customer-row,
+.pp-submeta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.pp-customer-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #1C1917;
+}
+
+.pp-token-chip {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 0.12rem 0.45rem;
+  border-radius: 6px;
+  background: #E7DFD1;
+  color: #1C1917;
+}
+
+.pp-prepaid-pill {
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: #15803D;
+}
+
+.pp-time-txt {
+  font-size: 0.7rem;
+  color: #78716C;
+  font-weight: 600;
+}
+
+.pp-card-items {
+  padding: 0.65rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.pp-item-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+}
+
+.pp-item-qty {
+  font-weight: 800;
+  color: #1C1917;
+  min-width: 26px;
+}
+
+.pp-item-name {
+  flex: 1;
+  font-weight: 600;
+  color: #292524;
+}
+
+.pp-item-price {
+  font-weight: 700;
+  font-size: 0.76rem;
+  color: #57534E;
+  font-variant-numeric: tabular-nums;
+}
+
+.pp-note-box {
+  margin: 0 0.85rem 0.55rem;
+  padding: 0.35rem 0.55rem;
+  border-radius: 8px;
+  background: #FEF3C7;
+  border: 1px solid #FDE68A;
+  color: #92400E;
+  font-size: 0.73rem;
+}
+
+.pp-card-footer {
+  margin-top: auto;
+  padding: 0.55rem 0.85rem 0.7rem;
+  border-top: 1px dashed #E5DCCB;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.pp-total-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: #57534E;
+}
+
+.pp-total-strip strong {
+  font-size: 0.98rem;
+  color: #1C1917;
+}
+
+.pp-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.pp-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.38rem 0.55rem;
+  border-radius: 8px;
+  border: 1px solid #D6CCC2;
+  background: #FAF6F0;
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: #44403C;
+}
+
+.pp-icon-btn.danger {
+  color: #DC2626;
+  border-color: #FECACA;
+  background: #FEF2F2;
+}
+
+.pp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.32rem;
+  padding: 0.42rem 0.78rem;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #FFFFFF;
+}
+
+.pp-btn.accept {
+  flex: 1;
+  background: #16A34A;
+}
+
+.pp-btn.reject {
+  background: #FEF2F2;
+  color: #DC2626;
+  border: 1px solid #FCA5A5;
+}
+
+.pp-btn.ready {
+  background: #059669;
+}
+
+.pp-btn.dispatch {
+  background: #1C1917;
+  color: #E8CDA0;
+}
+
+.pp-grid-empty {
+  background: #FFFFFF;
+  border: 1.5px dashed #DDD3BF;
+  border-radius: 16px;
+  padding: 2.75rem 1.25rem;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.pp-grid-empty h3 {
+  margin: 0;
+  font-size: 1.04rem;
+  color: #1C1917;
+}
+
+.pp-grid-empty p {
+  margin: 0 0 0.35rem;
+  max-width: 460px;
+  font-size: 0.82rem;
+  color: #78716C;
+}
+
+@media (max-width: 960px) {
+  .pp-store-strip {
+    grid-template-columns: 1fr;
+  }
 }
