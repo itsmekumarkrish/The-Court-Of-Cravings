@@ -324,10 +324,11 @@ function normalizeFirebaseOrders(val, scopeOutletId = null) {
     }
   });
 
-  if (scopeOutletId === PRIMARY_OUTLET_ID) {
-    return list.filter(o => o.restaurantId === PRIMARY_OUTLET_ID);
-  }
-  return list;
+  const sorted = (scopeOutletId === PRIMARY_OUTLET_ID
+    ? list.filter(o => o.restaurantId === PRIMARY_OUTLET_ID)
+    : list
+  ).sort((a, b) => (Date.parse(b?.createdAt || '') || 0) - (Date.parse(a?.createdAt || '') || 0));
+  return sorted;
 }
 
 const memoryOrdersStore = new Map();
@@ -346,7 +347,10 @@ function safeCacheOrders(storageKey, orders) {
     pendingCacheTimers.delete(storageKey);
     try {
       const compactLimit = storageKey === STORAGE_KEY ? 150 : 250;
-      const subset = safeList.length > compactLimit ? safeList.slice(0, compactLimit) : safeList;
+      const ordered = safeList.length > compactLimit
+        ? [...safeList].sort((a, b) => (Date.parse(b?.createdAt || '') || 0) - (Date.parse(a?.createdAt || '') || 0))
+        : safeList;
+      const subset = ordered.length > compactLimit ? ordered.slice(0, compactLimit) : ordered;
       localStorage.setItem(storageKey, JSON.stringify(subset));
     } catch {
       try {

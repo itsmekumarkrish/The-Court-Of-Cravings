@@ -120,6 +120,14 @@ export default function SalesReport({
         setDeliveryOrders(nextDelivery);
       }
     });
+    // Kick a fast initial cloud fetch alongside the real-time listener so mobile networks hydrate immediately
+    Promise.all([
+      syncOrdersFromCloud(currentRestaurantId),
+      syncDeliveryOrdersFromCloud(currentRestaurantId)
+    ]).then(([freshPos, freshDelivery]) => {
+      if (Array.isArray(freshPos)) setOrders(freshPos);
+      if (Array.isArray(freshDelivery)) setDeliveryOrders(freshDelivery);
+    }).catch(() => {});
     return () => {
       unsubscribePos();
       unsubscribeDelivery();
@@ -534,18 +542,7 @@ export default function SalesReport({
   return (
     <div className="reports-page-wrapper">
       {/* Clean Single Toolbar */}
-      <div className="reports-toolbar-card no-print">
-        <div className="reports-toolbar-left">
-          <div>
-            <h2 className="reports-headline">
-              {reportMode === 'hd' ? 'COC HD — Hotel Activity Report' : 'Sales & Orders Audit Report'}
-            </h2>
-            <p className="reports-subhead">
-              {restaurant.name} • {reportMode === 'hd' ? 'COC HD Hotel Orders Only' : (restaurant.tagline || 'Pure Veg Cafe')}
-            </p>
-          </div>
-        </div>
-
+      <div className="reports-toolbar-card no-print" style={{ justifyContent: 'flex-start', padding: '0.65rem 1rem' }}>
         <div className="reports-toolbar-actions">
           {restaurant.hasCocHd && (
             <>
