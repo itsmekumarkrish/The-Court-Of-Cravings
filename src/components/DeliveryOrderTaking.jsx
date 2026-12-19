@@ -1837,7 +1837,8 @@ export default function DeliveryOrderTaking({
                 <button
                   type="button"
                   onClick={() => setShowDeliveryPrinterModal(false)}
-                  style={{ background: 'rgba(255,255,255,0.12)', color: '#FFF', borderRadius: '8px', padding: '0.35rem' }}
+                  aria-label="Close printer settings"
+                  style={{ background: '#F5EFE6', color: '#44403C', border: '1px solid #E5DCCB', borderRadius: '8px', padding: '0.35rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                 >
                   <X size={16} />
                 </button>
@@ -2116,7 +2117,8 @@ export default function DeliveryOrderTaking({
                 <button
                   type="button"
                   onClick={() => setShowHubSettingsModal(false)}
-                  style={{ background: 'rgba(255,255,255,0.12)', color: '#FFF', borderRadius: '8px', padding: '0.35rem' }}
+                  aria-label="Close online order settings"
+                  style={{ background: '#F5EFE6', color: '#44403C', border: '1px solid #E5DCCB', borderRadius: '8px', padding: '0.35rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                 >
                   <X size={16} />
                 </button>
@@ -2185,8 +2187,10 @@ export default function DeliveryOrderTaking({
                 <button
                   type="button"
                   onClick={() => {
-                    clearLocalDeliveryOrders(restaurant.id);
-                    setShowHubSettingsModal(false);
+                    if (window.confirm('Clear all Swiggy & Zomato orders from this hub?')) {
+                      clearLocalDeliveryOrders(restaurant.id);
+                      setShowHubSettingsModal(false);
+                    }
                   }}
                   className="reports-action-btn secondary"
                   style={{ justifyContent: 'space-between', width: '100%', padding: '0.65rem 0.85rem', color: '#B91C1C' }}
