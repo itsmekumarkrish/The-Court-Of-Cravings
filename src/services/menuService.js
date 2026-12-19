@@ -87,28 +87,70 @@ function getFirebaseBasePath(outletId = PRIMARY_OUTLET_ID, menuType = 'regular')
   return `menuOverrides/outlets/${outletId}`;
 }
 
+let memoryMenuOverrides = null;
+
+function stripLargeDataImagesForCache(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  if (Array.isArray(obj)) return obj.map(stripLargeDataImagesForCache);
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === 'string' && v.startsWith('data:image/') && v.length > 1024) {
+      continue;
+    }
+    out[k] = typeof v === 'object' ? stripLargeDataImagesForCache(v) : v;
+  }
+  return out;
+}
+
+function safeCacheMenuOverrides(normalized) {
+  memoryMenuOverrides = normalized;
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = JSON.stringify(normalized);
+    if (raw.length <= 1500000) {
+      localStorage.setItem(MENU_STORAGE_KEY, raw);
+      return;
+    }
+    // Strip large inline base64 photos from the localStorage mirror so orders/settings stay well within 5 MB quota.
+    const compactRaw = JSON.stringify(stripLargeDataImagesForCache(normalized));
+    localStorage.setItem(MENU_STORAGE_KEY, compactRaw);
+  } catch {
+    try {
+      localStorage.removeItem(MENU_STORAGE_KEY);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+}
+
 export function getMenuOverrides() {
+  if (memoryMenuOverrides) return memoryMenuOverrides;
   if (typeof window === 'undefined') return EMPTY_STATE();
   try {
     const raw = localStorage.getItem(MENU_STORAGE_KEY);
     if (!raw) return EMPTY_STATE();
-    return normalizeOverrides(JSON.parse(raw));
+    const parsed = normalizeOverrides(JSON.parse(raw));
+    memoryMenuOverrides = parsed;
+    if (raw.length > 1500000) {
+      safeCacheMenuOverrides(parsed);
+    }
+    return parsed;
   } catch {
     return EMPTY_STATE();
   }
 }
 
 function persistLocalOverrides(state) {
-  if (typeof window === 'undefined') return;
   const normalized = normalizeOverrides(state);
-  try {
-    localStorage.setItem(MENU_STORAGE_KEY, JSON.stringify(normalized));
-  } catch {
-    // Ignore quota errors
-  }
+  safeCacheMenuOverrides(normalized);
+  if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent('coc-menu-updated'));
   if (menuChannel) {
-    menuChannel.postMessage({ type: 'MENU_UPDATED', timestamp: Date.now() });
+    try {
+      menuChannel.postMessage({ type: 'MENU_UPDATED', timestamp: Date.now() });
+    } catch {
+      // Ignore BroadcastChannel error
+    }
   }
 }
 
@@ -137,11 +179,7 @@ export function subscribeToMenuOverrides(callback) {
       (snapshot) => {
         const val = snapshot.val();
         const normalized = normalizeOverrides(val);
-        try {
-          localStorage.setItem(MENU_STORAGE_KEY, JSON.stringify(normalized));
-        } catch {
-          // Ignore storage issues
-        }
+        safeCacheMenuOverrides(normalized);
         callback(normalized);
       },
       (err) => {

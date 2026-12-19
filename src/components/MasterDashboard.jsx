@@ -160,14 +160,23 @@ export default function MasterDashboard({
   const handleRefreshAll = async () => {
     if (isRefreshing) return;
     setIsRefreshing(true);
-    const [freshOrders, syncedMeta] = await Promise.all([
-      syncOrdersFromCloud(),
-      syncCompanyAndOutletsFromCloud()
-    ]);
-    setOrders(freshOrders);
-    setOutlets(syncedMeta.outlets);
-    setCompanyConfig(syncedMeta.company);
-    setTimeout(() => setIsRefreshing(false), 500);
+    try {
+      const result = await Promise.race([
+        Promise.all([
+          syncOrdersFromCloud(),
+          syncCompanyAndOutletsFromCloud()
+        ]),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Sync timed out')), 12000))
+      ]);
+      const [freshOrders, syncedMeta] = result;
+      setOrders(freshOrders);
+      setOutlets(syncedMeta.outlets);
+      setCompanyConfig(syncedMeta.company);
+    } catch (err) {
+      console.warn('Master refresh note:', err?.message || err);
+    } finally {
+      setTimeout(() => setIsRefreshing(false), 400);
+    }
   };
 
   const scopedOrders = useMemo(() => {
@@ -1930,7 +1939,11 @@ export default function MasterDashboard({
                       setIsSyncingApp(true);
                       setIsMobileMasterMenuOpen(false);
                       showToast('Syncing latest app, orders & menus...');
-                      await syncAppAndCloudData();
+                      try {
+                        await syncAppAndCloudData();
+                      } finally {
+                        setIsSyncingApp(false);
+                      }
                     }}
                     id="master-drawer-sync-app-btn"
                   >

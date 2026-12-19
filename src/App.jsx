@@ -1654,7 +1654,11 @@ export default function App() {
                       if (isSyncingApp) return;
                       setIsSyncingApp(true);
                       setIsMobileMenuOpen(false);
-                      await syncAppAndCloudData();
+                      try {
+                        await syncAppAndCloudData();
+                      } finally {
+                        setIsSyncingApp(false);
+                      }
                     }}
                     id="mobile-drawer-sync-app-btn"
                   >
