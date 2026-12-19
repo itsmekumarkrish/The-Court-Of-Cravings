@@ -1054,7 +1054,7 @@ export default function DeliveryOrderTaking({
                 type="button"
                 className="pp-store-info"
                 onClick={() => setBoardPlatformFilter('all')}
-                title="Show all Swiggy & Zomato orders"
+                aria-label="Show all Swiggy and Zomato orders"
               >
                 <div className="pp-store-head">
                   <strong>TOTAL ONLINE TODAY</strong>
@@ -1065,22 +1065,20 @@ export default function DeliveryOrderTaking({
                   <span>Packaging: {restaurant.currency}{todayStats.packagingTotal}</span>
                 </div>
               </button>
-              <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+              <div className="pp-summary-actions">
                 <button
                   type="button"
                   onClick={handleOpenPrinterModal}
-                  className={`reports-action-btn ${hasAnyDeliveryPrinter ? 'rawbt' : 'bluetooth'}`}
-                  style={{ fontSize: '0.72rem', padding: '0.38rem 0.65rem' }}
+                  className={`pp-summary-btn printer ${hasAnyDeliveryPrinter ? 'connected' : ''}`}
                   title="Configure Swiggy & Zomato Printer (uses Counter Printer by default)"
                   id="delivery-usb-printer-btn"
                 >
-                  <Printer size={12} />
+                  <Printer size={13} />
                   <span>{hasAnyDeliveryPrinter ? deliveryPrinterButtonLabel : 'Printer'}</span>
                 </button>
                 <button
                   type="button"
-                  className="reports-action-btn secondary"
-                  style={{ fontSize: '0.75rem', padding: '0.38rem 0.52rem' }}
+                  className="pp-summary-btn settings"
                   onClick={() => setShowHubSettingsModal(true)}
                   title="Menu Prices, Language & Auto-Print Settings"
                   aria-label="Order Hub Settings"

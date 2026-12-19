@@ -8626,8 +8626,9 @@ select {
 }
 
 .pp-store-card.summary.selected {
-  border-color: #1C1917;
+  border-color: #C5A880;
   background: linear-gradient(135deg, #FAF6F0 0%, #FFFFFF 100%);
+  box-shadow: 0 2px 10px rgba(197, 168, 128, 0.14);
 }
 
 .pp-store-info {
@@ -8716,6 +8717,63 @@ select {
 
 .pp-quick-punch-pill.zomato {
   background: #E23744;
+}
+
+.pp-summary-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.pp-summary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.34rem;
+  height: 32px;
+  border-radius: 9px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  transition: all 0.15s ease;
+  cursor: pointer;
+}
+
+.pp-summary-btn.printer {
+  padding: 0 0.72rem;
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border: 1px solid #BFDBFE;
+}
+
+.pp-summary-btn.printer:hover {
+  background: #DBEAFE;
+  border-color: #93C5FD;
+}
+
+.pp-summary-btn.printer.connected {
+  background: #ECFDF5;
+  color: #047857;
+  border: 1px solid #A7F3D0;
+}
+
+.pp-summary-btn.printer.connected:hover {
+  background: #D1FAE5;
+  border-color: #6EE7B7;
+}
+
+.pp-summary-btn.settings {
+  width: 32px;
+  padding: 0;
+  background: #FAF6F0;
+  color: #44403C;
+  border: 1px solid #E5DCCB;
+}
+
+.pp-summary-btn.settings:hover {
+  background: #F3ECE0;
+  border-color: #C5A880;
+  color: #1C1917;
 }
 
 .pp-controls-bar {
