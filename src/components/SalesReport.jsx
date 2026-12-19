@@ -69,7 +69,7 @@ function filterOrders(orders, restaurantId, dateRange, customFrom, customTo, rep
       }
       return true; // 'all'
     })
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    .sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
 }
 
 export default function SalesReport({ 
@@ -77,11 +77,15 @@ export default function SalesReport({
 }) {
   const [orders, setOrders] = useState(() => getAllOrders(currentRestaurantId));
   const [reportMode, setReportMode] = useState('regular'); // 'regular' | 'hd'
-  const [dateRange, setDateRange] = useState('all'); // 'today' | 'yesterday' | 'week' | 'month' | 'all' | 'custom'
+  const [dateRange, setDateRange] = useState('today'); // 'today' | 'yesterday' | 'week' | 'month' | 'all' | 'custom'
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('all'); // 'all' | 'cash' | 'upi' | 'unmarked'
+  const [visibleLimit, setVisibleLimit] = useState(60);
+  const [isMobileViewport, setIsMobileViewport] = useState(() => (
+    typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 720px)').matches : false
+  ));
   const [chartView, setChartView] = useState('split'); // 'split' | 'total'
   const [isExporting, setIsExporting] = useState(false);
   const [isPrintingThermal, setIsPrintingThermal] = useState(false);
@@ -103,6 +107,14 @@ export default function SalesReport({
     }, currentRestaurantId);
     return () => unsubscribe();
   }, [currentRestaurantId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const mq = window.matchMedia('(max-width: 720px)');
+    const onChange = (e) => setIsMobileViewport(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   // Refresh orders from Firebase Cloud RTDB
   const refreshData = async () => {
@@ -553,7 +565,7 @@ export default function SalesReport({
           ].map(pill => (
             <button
               key={pill.id}
-              onClick={() => setDateRange(pill.id)}
+              onClick={() => { setDateRange(pill.id); setVisibleLimit(60); }}
               className={`reports-period-pill ${dateRange === pill.id ? 'active' : ''}`}
               id={`filter-pill-${pill.id}`}
             >
@@ -1029,7 +1041,7 @@ export default function SalesReport({
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => setPaymentFilter(p.id)}
+                  onClick={() => { setPaymentFilter(p.id); setVisibleLimit(60); }}
                   className={`reports-period-pill ${paymentFilter === p.id ? 'active' : ''}`}
                 >
                   {p.label}
@@ -1043,7 +1055,7 @@ export default function SalesReport({
                 type="text"
                 placeholder="Search token or item..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => { setSearchQuery(e.target.value); setVisibleLimit(60); }}
                 className="report-search-input"
                 id="report-search-input"
               />
@@ -1077,7 +1089,8 @@ export default function SalesReport({
           </div>
         ) : (
           <>
-            {/* Desktop / Tablet Full Table (and Print Layout) */}
+            {!isMobileViewport && (
+            /* Desktop / Tablet Full Table (and Print Layout) */
             <div className="table-responsive-wrapper ledger-desktop-table">
               <table className="reports-data-table">
                 <thead>
@@ -1092,7 +1105,7 @@ export default function SalesReport({
                   </tr>
                 </thead>
                 <tbody>
-                  {displayOrders.map(order => {
+                  {displayOrders.slice(0, visibleLimit).map(order => {
                     const { date, time } = formatDateTime(order.createdAt);
                     return (
                       <tr 
@@ -1209,10 +1222,12 @@ export default function SalesReport({
                 </tfoot>
               </table>
             </div>
+            )}
 
-            {/* Mobile Card Ledger (<= 720px): all info & actions visible without horizontal clipping */}
+            {isMobileViewport && (
+            /* Mobile Card Ledger (<= 720px): all info & actions visible without horizontal clipping */
             <div className="ledger-mobile-cards no-print">
-              {displayOrders.map(order => {
+              {displayOrders.slice(0, visibleLimit).map(order => {
                 const { date, time } = formatDateTime(order.createdAt);
                 return (
                   <div
@@ -1281,6 +1296,28 @@ export default function SalesReport({
                 </strong>
               </div>
             </div>
+            )}
+
+            {displayOrders.length > visibleLimit && (
+              <div className="no-print" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '0.65rem', padding: '0.9rem 0.5rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit(prev => prev + 100)}
+                  className="reports-action-btn secondary"
+                  id="ledger-show-more-btn"
+                >
+                  <span>Show More ({displayOrders.length - visibleLimit} remaining)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit(displayOrders.length)}
+                  className="reports-action-btn secondary"
+                  id="ledger-show-all-btn"
+                >
+                  <span>Load All ({displayOrders.length})</span>
+                </button>
+              </div>
+            )}
           </>
         )}
       </div>

@@ -88,6 +88,7 @@ function getFirebaseBasePath(outletId = PRIMARY_OUTLET_ID, menuType = 'regular')
 }
 
 let memoryMenuOverrides = null;
+let pendingMenuCacheTimer = null;
 
 function stripLargeDataImagesForCache(obj) {
   if (!obj || typeof obj !== 'object') return obj;
@@ -105,22 +106,21 @@ function stripLargeDataImagesForCache(obj) {
 function safeCacheMenuOverrides(normalized) {
   memoryMenuOverrides = normalized;
   if (typeof window === 'undefined') return;
-  try {
-    const raw = JSON.stringify(normalized);
-    if (raw.length <= 1500000) {
-      localStorage.setItem(MENU_STORAGE_KEY, raw);
-      return;
-    }
-    // Strip large inline base64 photos from the localStorage mirror so orders/settings stay well within 5 MB quota.
-    const compactRaw = JSON.stringify(stripLargeDataImagesForCache(normalized));
-    localStorage.setItem(MENU_STORAGE_KEY, compactRaw);
-  } catch {
+  if (pendingMenuCacheTimer) clearTimeout(pendingMenuCacheTimer);
+  pendingMenuCacheTimer = setTimeout(() => {
+    pendingMenuCacheTimer = null;
     try {
-      localStorage.removeItem(MENU_STORAGE_KEY);
+      // Strip large inline base64 photos before serializing so 4+ MB multi-outlet menus never block the UI thread or overflow quota.
+      const compactRaw = JSON.stringify(stripLargeDataImagesForCache(normalized));
+      localStorage.setItem(MENU_STORAGE_KEY, compactRaw);
     } catch {
-      // Ignore storage quota errors
+      try {
+        localStorage.removeItem(MENU_STORAGE_KEY);
+      } catch {
+        // Ignore storage quota errors
+      }
     }
-  }
+  }, 0);
 }
 
 export function getMenuOverrides() {

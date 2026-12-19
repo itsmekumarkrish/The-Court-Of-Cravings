@@ -201,7 +201,7 @@ function applyOfflineQueueToOrders(cloudOrders, outletId = null) {
     }
   });
 
-  merged.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  merged.sort((a, b) => (Date.parse(b?.createdAt || '') || 0) - (Date.parse(a?.createdAt || '') || 0));
   return merged;
 }
 
@@ -331,34 +331,41 @@ function normalizeFirebaseOrders(val, scopeOutletId = null) {
 }
 
 const memoryOrdersStore = new Map();
+const pendingCacheTimers = new Map();
 
 function safeCacheOrders(storageKey, orders) {
   const safeList = Array.isArray(orders) ? orders : [];
   memoryOrdersStore.set(storageKey, safeList);
   if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(safeList));
-  } catch {
-    // localStorage quota full (e.g. multi-outlet menu photos): keep full list in RAM
-    // and store only a compact recent subset locally for offline startup without failing sync.
+
+  // Schedule compact localStorage backup asynchronously so 2,000+ orders never stall UI rendering.
+  const prevTimer = pendingCacheTimers.get(storageKey);
+  if (prevTimer) clearTimeout(prevTimer);
+
+  const timer = setTimeout(() => {
+    pendingCacheTimers.delete(storageKey);
     try {
-      LEGACY_STORAGE_KEYS.forEach(oldKey => localStorage.removeItem(oldKey));
-      if (storageKey !== STORAGE_KEY) {
-        // Free global 'all' mirror cache first if scoped outlet cache needs space
-        localStorage.removeItem(STORAGE_KEY);
-      }
-      const recent = [...safeList]
-        .sort((a, b) => new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime())
-        .slice(0, 120);
-      localStorage.setItem(storageKey, JSON.stringify(recent));
+      const compactLimit = storageKey === STORAGE_KEY ? 150 : 250;
+      const subset = safeList.length > compactLimit ? safeList.slice(0, compactLimit) : safeList;
+      localStorage.setItem(storageKey, JSON.stringify(subset));
     } catch {
       try {
-        localStorage.removeItem(storageKey);
+        LEGACY_STORAGE_KEYS.forEach(oldKey => localStorage.removeItem(oldKey));
+        if (storageKey !== STORAGE_KEY) {
+          localStorage.removeItem(STORAGE_KEY);
+        }
+        const recent = safeList.slice(0, 60);
+        localStorage.setItem(storageKey, JSON.stringify(recent));
       } catch {
-        // Ignore unrecoverable storage quota errors; RAM cache remains complete
+        try {
+          localStorage.removeItem(storageKey);
+        } catch {
+          // Ignore unrecoverable storage quota errors; RAM cache remains complete
+        }
       }
     }
-  }
+  }, 0);
+  pendingCacheTimers.set(storageKey, timer);
 }
 
 export function getAllOrders(outletId = null) {
@@ -401,9 +408,12 @@ function persistLocalOrders(orders, outletId = null) {
 function mirrorUpdateToAllOrdersStore(updatedOrder, removedId = null) {
   if (typeof window === 'undefined') return;
   try {
-    const rawAll = localStorage.getItem(STORAGE_KEY);
-    if (!rawAll) return;
-    const allList = JSON.parse(rawAll);
+    let allList = memoryOrdersStore.get(STORAGE_KEY);
+    if (!Array.isArray(allList)) {
+      const rawAll = localStorage.getItem(STORAGE_KEY);
+      if (!rawAll) return;
+      allList = JSON.parse(rawAll);
+    }
     if (!Array.isArray(allList)) return;
     let nextAll;
     if (removedId) {
@@ -416,7 +426,7 @@ function mirrorUpdateToAllOrdersStore(updatedOrder, removedId = null) {
     } else {
       return;
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(nextAll));
+    safeCacheOrders(STORAGE_KEY, nextAll);
   } catch {
     // Ignore cache mirror failure
   }
