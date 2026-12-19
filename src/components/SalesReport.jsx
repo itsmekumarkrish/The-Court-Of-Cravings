@@ -87,7 +87,7 @@ export default function SalesReport({
   const [orders, setOrders] = useState(() => getAllOrders(currentRestaurantId));
   const [deliveryOrders, setDeliveryOrders] = useState(() => getLocalDeliveryOrders(currentRestaurantId));
   const [reportMode, setReportMode] = useState('regular'); // 'regular' | 'hd'
-  const [dateRange, setDateRange] = useState('today'); // 'today' | 'yesterday' | 'week' | 'month' | 'all' | 'custom'
+  const [dateRange, setDateRange] = useState('all'); // 'today' | 'yesterday' | 'week' | 'month' | 'all' | 'custom'
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
