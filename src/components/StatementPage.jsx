@@ -16,6 +16,7 @@ import {
   isDeliveryOrder
 } from '../services/deliverySandboxService';
 import ReceiptModal from './ReceiptModal';
+import PlatformLogo from './PlatformLogo';
 
 function formatTime(dateStr) {
   if (!dateStr) return 'N/A';
@@ -322,11 +323,17 @@ export default function StatementPage({
         {showDeliveryChannels && (
           <>
             <div className="statement-summary-cell">
-              <span>SWIGGY</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                <PlatformLogo platform="swiggy" size={13} />
+                <span>SWIGGY</span>
+              </span>
               <strong style={{ color: '#EA580C' }}>₹{summary.swiggyRevenue.toLocaleString('en-IN')}</strong>
             </div>
             <div className="statement-summary-cell">
-              <span>ZOMATO</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                <PlatformLogo platform="zomato" size={13} />
+                <span>ZOMATO</span>
+              </span>
               <strong style={{ color: '#DC2626' }}>₹{summary.zomatoRevenue.toLocaleString('en-IN')}</strong>
             </div>
           </>

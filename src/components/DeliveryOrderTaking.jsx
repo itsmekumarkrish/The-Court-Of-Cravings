@@ -55,6 +55,7 @@ import {
   listWindowsThermalPrinters
 } from '../services/thermalPrinterService';
 import ReceiptModal from './ReceiptModal';
+import PlatformLogo from './PlatformLogo';
 import CategoryIcon from './CategoryIcon';
 import MenuDishCard from './MenuDishCard';
 import MenuViewToggle from './MenuViewToggle';
@@ -791,6 +792,7 @@ export default function DeliveryOrderTaking({
         {/* Petpooja Signature Colored Header Bar */}
         <header className={`pp-card-header ${isSwiggyOrd ? 'swiggy' : 'zomato'}`}>
           <div className="pp-card-head-left">
+            <PlatformLogo platform={isSwiggyOrd ? 'swiggy' : 'zomato'} size={18} />
             <span className="pp-platform-tag">{isSwiggyOrd ? 'SWIGGY' : 'ZOMATO'}</span>
             <strong className="pp-order-ref">
               {ord.platformOrderId ? `#${ord.platformOrderId.replace(/^#/, '')}` : `#${ord.id}`}
@@ -1002,7 +1004,7 @@ export default function DeliveryOrderTaking({
                 onClick={() => setBoardPlatformFilter(prev => prev === 'swiggy' ? 'all' : 'swiggy')}
               >
                 <div className="pp-store-head">
-                  <span className="pp-live-dot swiggy" />
+                  <PlatformLogo platform="swiggy" size={18} />
                   <strong>SWIGGY</strong>
                   <span className="pp-status-pill">ONLINE</span>
                 </div>
@@ -1029,7 +1031,7 @@ export default function DeliveryOrderTaking({
                 onClick={() => setBoardPlatformFilter(prev => prev === 'zomato' ? 'all' : 'zomato')}
               >
                 <div className="pp-store-head">
-                  <span className="pp-live-dot zomato" />
+                  <PlatformLogo platform="zomato" size={18} />
                   <strong>ZOMATO</strong>
                   <span className="pp-status-pill">ONLINE</span>
                 </div>
@@ -1299,7 +1301,7 @@ export default function DeliveryOrderTaking({
                       onClick={() => setPlatform('swiggy')}
                       id="delivery-tab-swiggy"
                     >
-                      <span className="platform-dot swiggy" />
+                      <PlatformLogo platform="swiggy" size={16} />
                       <span>Swiggy</span>
                     </button>
                     <button
@@ -1310,7 +1312,7 @@ export default function DeliveryOrderTaking({
                       onClick={() => setPlatform('zomato')}
                       id="delivery-tab-zomato"
                     >
-                      <span className="platform-dot zomato" />
+                      <PlatformLogo platform="zomato" size={16} />
                       <span>Zomato</span>
                     </button>
                   </div>

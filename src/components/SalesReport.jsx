@@ -1,10 +1,11 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { 
+import {
   Download, Printer, RefreshCw, 
   Calendar, FileSpreadsheet, Search, CheckCircle2, Clock, Trash2,
   X, Bluetooth, AlertCircle, Loader2, TrendingUp, CalendarDays, Building2,
-  Banknote, Smartphone, Bike
+  Banknote, Smartphone
 } from 'lucide-react';
+import PlatformLogo from './PlatformLogo';
 import { getOutletById } from '../services/outletService';
 import { getAllOrders, subscribeToOrders, deleteOrder, syncOrdersFromCloud, isHDOrder } from '../services/orderService';
 import {
@@ -793,7 +794,7 @@ export default function SalesReport({
                 <div className="payment-mode-box swiggy">
                   <div className="payment-mode-top">
                     <span className="payment-mode-tag swiggy">
-                      <Bike size={13} />
+                      <PlatformLogo platform="swiggy" size={15} />
                       <span>SWIGGY</span>
                     </span>
                     <strong className="payment-mode-pct swiggy">{metrics.swiggySharePct}%</strong>
@@ -805,7 +806,7 @@ export default function SalesReport({
                 <div className="payment-mode-box zomato">
                   <div className="payment-mode-top">
                     <span className="payment-mode-tag zomato">
-                      <Bike size={13} />
+                      <PlatformLogo platform="zomato" size={15} />
                       <span>ZOMATO</span>
                     </span>
                     <strong className="payment-mode-pct zomato">{metrics.zomatoSharePct}%</strong>
