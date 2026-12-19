@@ -201,16 +201,7 @@ export default function MasterDashboard({
   const allCombinedOrders = useMemo(() => {
     const validDelivery = deliveryOrders.filter(o => !o.isSampleDemo && o.status !== 'cancelled');
     if (validDelivery.length === 0) return orders;
-    const seen = new Set();
-    const merged = [];
-    for (const o of [...orders, ...validDelivery]) {
-      const key = `${isDeliveryOrder(o) ? 'dlv' : 'pos'}-${o.restaurantId || 'root'}-${o.id}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        merged.push(o);
-      }
-    }
-    return merged;
+    return [...orders, ...validDelivery];
   }, [orders, deliveryOrders]);
 
   const scopedOrders = useMemo(() => {

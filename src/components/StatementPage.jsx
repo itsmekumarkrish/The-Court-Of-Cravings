@@ -85,17 +85,8 @@ export default function StatementPage({
   }, [reportMode, restaurant.id, validDeliveryOrders.length]);
 
   const combinedOrders = useMemo(() => {
-    if (reportMode === 'hd') return orders;
-    const seen = new Set();
-    const merged = [];
-    for (const o of [...orders, ...validDeliveryOrders]) {
-      const key = `${isDeliveryOrder(o) ? 'dlv' : 'pos'}-${o.id}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        merged.push(o);
-      }
-    }
-    return merged;
+    if (reportMode === 'hd' || validDeliveryOrders.length === 0) return orders;
+    return [...orders, ...validDeliveryOrders];
   }, [orders, validDeliveryOrders, reportMode]);
 
   const modeOrders = useMemo(() => {
@@ -439,8 +430,8 @@ export default function StatementPage({
 
                   {isExpanded && (
                     <div className="statement-day-details">
-                      {day.orders.map(order => (
-                        <div key={`${isDeliveryOrder(order) ? 'dlv' : 'pos'}-${order.id}`} className="statement-order-line">
+                      {day.orders.map((order, idx) => (
+                        <div key={order._fbKey || `${isDeliveryOrder(order) ? 'dlv' : 'pos'}-${order.id}-${order.createdAt || ''}-${idx}`} className="statement-order-line">
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', minWidth: 0 }}>
                             <strong className="table-token-badge">{order.id}</strong>
                             <span style={{ fontSize: '0.72rem', color: '#57534E', fontWeight: '600' }}>
@@ -475,7 +466,11 @@ export default function StatementPage({
 
       {receiptOrder && (
         <ReceiptModal
-          order={combinedOrders.find(o => o.id === receiptOrder.id && isDeliveryOrder(o) === isDeliveryOrder(receiptOrder)) || receiptOrder}
+          order={combinedOrders.find(o => (
+            receiptOrder._fbKey && o._fbKey
+              ? o._fbKey === receiptOrder._fbKey
+              : o.id === receiptOrder.id && o.createdAt === receiptOrder.createdAt && isDeliveryOrder(o) === isDeliveryOrder(receiptOrder)
+          )) || receiptOrder}
           restaurant={restaurant}
           onClose={() => setReceiptOrder(null)}
           onOrderUpdated={() => {

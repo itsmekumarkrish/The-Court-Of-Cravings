@@ -167,17 +167,8 @@ export default function SalesReport({
   }, [deliveryOrders]);
 
   const combinedOrders = useMemo(() => {
-    if (reportMode === 'hd') return orders;
-    const seen = new Set();
-    const merged = [];
-    for (const o of [...orders, ...validDeliveryOrders]) {
-      const key = `${isDeliveryOrder(o) ? 'dlv' : 'pos'}-${o.id}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        merged.push(o);
-      }
-    }
-    return merged;
+    if (reportMode === 'hd' || validDeliveryOrders.length === 0) return orders;
+    return [...orders, ...validDeliveryOrders];
   }, [orders, validDeliveryOrders, reportMode]);
 
   // Filter orders by restaurant, mode (Regular vs COC HD), and selected date range
@@ -1312,11 +1303,11 @@ export default function SalesReport({
                   </tr>
                 </thead>
                 <tbody>
-                  {displayOrders.slice(0, visibleLimit).map(order => {
+                  {displayOrders.slice(0, visibleLimit).map((order, idx) => {
                     const { date, time } = formatDateTime(order.createdAt);
                     return (
                       <tr 
-                        key={`${isDeliveryOrder(order) ? 'dlv' : 'pos'}-${order.id}`}
+                        key={order._fbKey || `${isDeliveryOrder(order) ? 'dlv' : 'pos'}-${order.id}-${order.createdAt || ''}-${idx}`}
                         onClick={() => setReceiptOrder(order)}
                         className="clickable-ledger-row"
                         title="Click to view full guest receipt & bill"
@@ -1444,11 +1435,11 @@ export default function SalesReport({
             {isMobileViewport && (
             /* Mobile Card Ledger (<= 720px): all info & actions visible without horizontal clipping */
             <div className="ledger-mobile-cards no-print">
-              {displayOrders.slice(0, visibleLimit).map(order => {
+              {displayOrders.slice(0, visibleLimit).map((order, idx) => {
                 const { date, time } = formatDateTime(order.createdAt);
                 return (
                   <div
-                    key={`${isDeliveryOrder(order) ? 'dlv' : 'pos'}-${order.id}`}
+                    key={order._fbKey || `${isDeliveryOrder(order) ? 'dlv' : 'pos'}-${order.id}-${order.createdAt || ''}-${idx}`}
                     className="ledger-mobile-card"
                     onClick={() => setReceiptOrder(order)}
                   >
@@ -1542,7 +1533,11 @@ export default function SalesReport({
       {/* 4. Per-Order Receipt / Bill Modal */}
       {receiptOrder && (
         <ReceiptModal 
-          order={combinedOrders.find(o => o.id === receiptOrder.id && isDeliveryOrder(o) === isDeliveryOrder(receiptOrder)) || receiptOrder}
+          order={combinedOrders.find(o => (
+            receiptOrder._fbKey && o._fbKey
+              ? o._fbKey === receiptOrder._fbKey
+              : o.id === receiptOrder.id && o.createdAt === receiptOrder.createdAt && isDeliveryOrder(o) === isDeliveryOrder(receiptOrder)
+          )) || receiptOrder}
           restaurant={restaurant}
           onClose={() => setReceiptOrder(null)}
           onOrderUpdated={() => setOrders(getAllOrders(currentRestaurantId))}
