@@ -682,11 +682,11 @@ export async function syncOrdersFromCloud(outletId = null) {
     try {
       const snapshot = await Promise.race([
         get(ref(rtdb, relPath)),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('RTDB SDK timeout')), 6500))
+        new Promise((_, reject) => setTimeout(() => reject(new Error('RTDB SDK timeout')), 2200))
       ]);
       val = snapshot.val();
     } catch {
-      const restResp = await fetch(`https://court-of-cravings-default-rtdb.firebaseio.com/${relPath}.json`);
+      const restResp = await fetch(`https://court-of-cravings-default-rtdb.firebaseio.com/${relPath}.json`, { cache: 'no-store' });
       if (!restResp.ok) throw new Error(`HTTP ${restResp.status}`);
       val = await restResp.json();
     }

@@ -109,11 +109,11 @@ export async function syncDeliveryOrdersFromCloud(outletId = 'mysuru-express') {
     try {
       const snap = await Promise.race([
         get(ref(rtdb, path)),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('RTDB SDK timeout')), 6500))
+        new Promise((_, reject) => setTimeout(() => reject(new Error('RTDB SDK timeout')), 2200))
       ]);
       val = snap.val();
     } catch {
-      const restResp = await fetch(`https://court-of-cravings-default-rtdb.firebaseio.com/${path}.json`);
+      const restResp = await fetch(`https://court-of-cravings-default-rtdb.firebaseio.com/${path}.json`, { cache: 'no-store' });
       if (!restResp.ok) throw new Error(`HTTP ${restResp.status}`);
       val = await restResp.json();
     }
@@ -658,11 +658,11 @@ export async function syncAllDeliveryOrdersFromCloud() {
     try {
       const snap = await Promise.race([
         get(ref(rtdb, 'orders/delivery')),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('RTDB SDK timeout')), 6500))
+        new Promise((_, reject) => setTimeout(() => reject(new Error('RTDB SDK timeout')), 2200))
       ]);
       val = snap.val();
     } catch {
-      const restResp = await fetch('https://court-of-cravings-default-rtdb.firebaseio.com/orders/delivery.json');
+      const restResp = await fetch('https://court-of-cravings-default-rtdb.firebaseio.com/orders/delivery.json', { cache: 'no-store' });
       if (!restResp.ok) throw new Error(`HTTP ${restResp.status}`);
       val = await restResp.json();
     }

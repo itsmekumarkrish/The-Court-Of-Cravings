@@ -121,14 +121,17 @@ export default function SalesReport({
         setDeliveryOrders(nextDelivery);
       }
     });
-    // Kick a fast initial cloud fetch alongside the real-time listener so mobile networks hydrate immediately
+  // Kick a fast initial cloud fetch alongside the real-time listener so mobile networks hydrate immediately
+    setIsRefreshing(true);
     Promise.all([
       syncOrdersFromCloud(currentRestaurantId),
       syncDeliveryOrdersFromCloud(currentRestaurantId)
     ]).then(([freshPos, freshDelivery]) => {
       if (Array.isArray(freshPos)) setOrders(freshPos);
       if (Array.isArray(freshDelivery)) setDeliveryOrders(freshDelivery);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => {
+      setIsRefreshing(false);
+    });
     return () => {
       unsubscribePos();
       unsubscribeDelivery();
