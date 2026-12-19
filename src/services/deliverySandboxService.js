@@ -24,11 +24,11 @@ function sanitizeForRtdb(value) {
 }
 
 function getOrdersRtdbPath(outletId = 'mysuru-express') {
-  return `deliveryOrders/${outletId || 'mysuru-express'}`;
+  return `orders/delivery/${outletId || 'mysuru-express'}`;
 }
 
 function getPricesRtdbPath(outletId = 'mysuru-express') {
-  return `deliveryMenuPrices/${outletId || 'mysuru-express'}`;
+  return `menuOverrides/deliveryPrices/${outletId || 'mysuru-express'}`;
 }
 
 function sortDeliveryOrdersNewest(orders = []) {
@@ -103,9 +103,20 @@ export function getOrderPaymentLabel(order) {
 }
 
 export async function syncDeliveryOrdersFromCloud(outletId = 'mysuru-express') {
+  const path = getOrdersRtdbPath(outletId);
   try {
-    const snap = await get(ref(rtdb, getOrdersRtdbPath(outletId)));
-    const val = snap.val();
+    let val;
+    try {
+      const snap = await Promise.race([
+        get(ref(rtdb, path)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('RTDB SDK timeout')), 6500))
+      ]);
+      val = snap.val();
+    } catch {
+      const restResp = await fetch(`https://court-of-cravings-default-rtdb.firebaseio.com/${path}.json`);
+      if (!restResp.ok) throw new Error(`HTTP ${restResp.status}`);
+      val = await restResp.json();
+    }
     const list = val && typeof val === 'object'
       ? sortDeliveryOrdersNewest(Object.values(val).filter(Boolean))
       : [];
@@ -621,5 +632,64 @@ export function subscribeToLocalDelivery(outletId, onUpdate) {
     }
     if (typeof unsubOrders === 'function') unsubOrders();
     if (typeof unsubPrices === 'function') unsubPrices();
+  };
+}
+
+function flattenAllDeliveryOrders(val) {
+  if (!val || typeof val !== 'object') return [];
+  const all = [];
+  Object.entries(val).forEach(([outletKey, outletMap]) => {
+    if (!outletMap || typeof outletMap !== 'object') return;
+    Object.values(outletMap).forEach((item) => {
+      if (item && typeof item === 'object') {
+        all.push({
+          ...item,
+          restaurantId: item.restaurantId || outletKey
+        });
+      }
+    });
+  });
+  return sortDeliveryOrdersNewest(all);
+}
+
+export async function syncAllDeliveryOrdersFromCloud() {
+  try {
+    let val;
+    try {
+      const snap = await Promise.race([
+        get(ref(rtdb, 'orders/delivery')),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('RTDB SDK timeout')), 6500))
+      ]);
+      val = snap.val();
+    } catch {
+      const restResp = await fetch('https://court-of-cravings-default-rtdb.firebaseio.com/orders/delivery.json');
+      if (!restResp.ok) throw new Error(`HTTP ${restResp.status}`);
+      val = await restResp.json();
+    }
+    return flattenAllDeliveryOrders(val);
+  } catch (err) {
+    console.warn('Could not sync all delivery orders:', err?.message || err);
+    return [];
+  }
+}
+
+export function subscribeToAllDeliveryOrders(onUpdate) {
+  if (typeof window === 'undefined' || !onUpdate) return () => {};
+  let unsub = null;
+  try {
+    unsub = onValue(
+      ref(rtdb, 'orders/delivery'),
+      (snapshot) => {
+        onUpdate(flattenAllDeliveryOrders(snapshot.val()));
+      },
+      (err) => {
+        console.warn('All delivery orders RTDB listener fallback:', err?.message || err);
+      }
+    );
+  } catch (err) {
+    console.warn('All delivery orders listener init failed:', err?.message || err);
+  }
+  return () => {
+    if (typeof unsub === 'function') unsub();
   };
 }

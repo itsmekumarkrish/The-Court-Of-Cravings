@@ -98,6 +98,7 @@ export default function SalesReport({
   ));
   const [chartView, setChartView] = useState('split'); // 'split' | 'total'
   const [isExporting, setIsExporting] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [isPrintingThermal, setIsPrintingThermal] = useState(false);
   const [thermalStatus, setThermalStatus] = useState('');
   const [thermalError, setThermalError] = useState('');
@@ -144,12 +145,18 @@ export default function SalesReport({
 
   // Refresh orders from Firebase Cloud RTDB
   const refreshData = async () => {
-    const [freshPos, freshDelivery] = await Promise.all([
-      syncOrdersFromCloud(currentRestaurantId),
-      syncDeliveryOrdersFromCloud(currentRestaurantId)
-    ]);
-    setOrders(freshPos);
-    setDeliveryOrders(freshDelivery);
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      const [freshPos, freshDelivery] = await Promise.all([
+        syncOrdersFromCloud(currentRestaurantId),
+        syncDeliveryOrdersFromCloud(currentRestaurantId)
+      ]);
+      if (Array.isArray(freshPos)) setOrders(freshPos);
+      if (Array.isArray(freshDelivery)) setDeliveryOrders(freshDelivery);
+    } finally {
+      setTimeout(() => setIsRefreshing(false), 400);
+    }
   };
 
   const validDeliveryOrders = useMemo(() => {
@@ -580,12 +587,13 @@ export default function SalesReport({
 
           <button 
             onClick={refreshData}
+            disabled={isRefreshing}
             className="reports-action-btn secondary"
             title="Refresh latest orders data"
             id="reports-refresh-btn"
           >
-            <RefreshCw size={13} />
-            <span>Refresh</span>
+            <RefreshCw size={13} className={isRefreshing ? 'spin-icon' : ''} />
+            <span>{isRefreshing ? 'Syncing…' : 'Refresh'}</span>
           </button>
         </div>
       </div>

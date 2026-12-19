@@ -10,6 +10,13 @@ import {
   getAllOrders, subscribeToOrders, syncOrdersFromCloud, isHDOrder
 } from '../services/orderService';
 import {
+  subscribeToAllDeliveryOrders,
+  syncAllDeliveryOrdersFromCloud,
+  getOrderPaymentChannel,
+  getOrderPaymentLabel,
+  isDeliveryOrder
+} from '../services/deliverySandboxService';
+import {
   getOutlets, getCompanyConfig, subscribeToCompanyAndOutlets,
   syncCompanyAndOutletsFromCloud, createOutlet, updateOutlet,
   deleteOutlet, updateCompanyConfig, PRIMARY_OUTLET, DEFAULT_TAKE_ORDER_PIN,
@@ -92,6 +99,7 @@ export default function MasterDashboard({
   const [companyConfig, setCompanyConfig] = useState(() => getCompanyConfig());
   const [outlets, setOutlets] = useState(() => getOutlets({ includeInactive: true }));
   const [orders, setOrders] = useState(() => getAllOrders());
+  const [deliveryOrders, setDeliveryOrders] = useState([]);
   const [dateRange, setDateRange] = useState('today');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
@@ -142,12 +150,21 @@ export default function MasterDashboard({
 
   useEffect(() => {
     const unsubOrders = subscribeToOrders((nextOrders) => setOrders(nextOrders));
+    const unsubDelivery = subscribeToAllDeliveryOrders((nextDelivery) => setDeliveryOrders(nextDelivery));
     const unsubCompany = subscribeToCompanyAndOutlets(
       (nextOutlets) => setOutlets(nextOutlets),
       (nextConfig) => setCompanyConfig(nextConfig)
     );
+    Promise.all([
+      syncOrdersFromCloud(),
+      syncAllDeliveryOrdersFromCloud()
+    ]).then(([freshOrders, freshDelivery]) => {
+      if (Array.isArray(freshOrders)) setOrders(freshOrders);
+      if (Array.isArray(freshDelivery)) setDeliveryOrders(freshDelivery);
+    }).catch(() => {});
     return () => {
       unsubOrders();
+      unsubDelivery();
       unsubCompany();
     };
   }, []);
@@ -164,12 +181,14 @@ export default function MasterDashboard({
       const result = await Promise.race([
         Promise.all([
           syncOrdersFromCloud(),
+          syncAllDeliveryOrdersFromCloud(),
           syncCompanyAndOutletsFromCloud()
         ]),
         new Promise((_, reject) => setTimeout(() => reject(new Error('Sync timed out')), 12000))
       ]);
-      const [freshOrders, syncedMeta] = result;
+      const [freshOrders, freshDelivery, syncedMeta] = result;
       setOrders(freshOrders);
+      setDeliveryOrders(freshDelivery);
       setOutlets(syncedMeta.outlets);
       setCompanyConfig(syncedMeta.company);
     } catch (err) {
@@ -179,21 +198,36 @@ export default function MasterDashboard({
     }
   };
 
+  const allCombinedOrders = useMemo(() => {
+    const validDelivery = deliveryOrders.filter(o => !o.isSampleDemo && o.status !== 'cancelled');
+    if (validDelivery.length === 0) return orders;
+    const seen = new Set();
+    const merged = [];
+    for (const o of [...orders, ...validDelivery]) {
+      const key = `${isDeliveryOrder(o) ? 'dlv' : 'pos'}-${o.restaurantId || 'root'}-${o.id}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(o);
+      }
+    }
+    return merged;
+  }, [orders, deliveryOrders]);
+
   const scopedOrders = useMemo(() => {
     const validOutletIds = new Set(outlets.map(o => o.id));
-    const byMode = orders
+    const byMode = allCombinedOrders
       .filter(o => validOutletIds.has(o.restaurantId || PRIMARY_OUTLET.id))
       .filter(o => (includeHdInTotals ? true : !isHDOrder(o)));
     return filterPeriodOrders(byMode, dateRange, customFrom, customTo);
-  }, [orders, outlets, includeHdInTotals, dateRange, customFrom, customTo]);
+  }, [allCombinedOrders, outlets, includeHdInTotals, dateRange, customFrom, customTo]);
 
   const previousPeriodComparison = useMemo(() => {
     const validOutletIds = new Set(outlets.map(o => o.id));
-    const byMode = orders
+    const byMode = allCombinedOrders
       .filter(o => validOutletIds.has(o.restaurantId || PRIMARY_OUTLET.id))
       .filter(o => (includeHdInTotals ? true : !isHDOrder(o)));
     return getPreviousPeriodStats(byMode, dateRange);
-  }, [orders, outlets, includeHdInTotals, dateRange]);
+  }, [allCombinedOrders, outlets, includeHdInTotals, dateRange]);
 
   const companyMetrics = useMemo(() => {
     let totalRevenue = 0;
@@ -202,6 +236,10 @@ export default function MasterDashboard({
     let cashCount = 0;
     let upiRevenue = 0;
     let upiCount = 0;
+    let swiggyRevenue = 0;
+    let swiggyCount = 0;
+    let zomatoRevenue = 0;
+    let zomatoCount = 0;
     let unmarkedCount = 0;
     let unmarkedRevenue = 0;
     let qrOrdersCount = 0;
@@ -213,18 +251,25 @@ export default function MasterDashboard({
 
     scopedOrders.forEach(o => {
       const amt = Number(o.totalAmount) || 0;
+      const ch = getOrderPaymentChannel(o);
       totalRevenue += amt;
-      if (o.paymentMethod === 'cash') {
+      if (ch === 'cash') {
         cashRevenue += amt;
         cashCount += 1;
-      } else if (o.paymentMethod === 'upi') {
+      } else if (ch === 'upi') {
         upiRevenue += amt;
         upiCount += 1;
+      } else if (ch === 'swiggy') {
+        swiggyRevenue += amt;
+        swiggyCount += 1;
+      } else if (ch === 'zomato') {
+        zomatoRevenue += amt;
+        zomatoCount += 1;
       } else {
         unmarkedCount += 1;
         unmarkedRevenue += amt;
       }
-      if (o.orderSource === 'cafe-pos') {
+      if (o.orderSource === 'cafe-pos' || isDeliveryOrder(o)) {
         posOrdersCount += 1;
         posRevenue += amt;
       } else {
@@ -235,9 +280,9 @@ export default function MasterDashboard({
       else inKitchenCount += 1;
     });
 
-    const recorded = cashRevenue + upiRevenue;
+    const recorded = cashRevenue + upiRevenue + swiggyRevenue + zomatoRevenue;
     const cashSharePct = recorded > 0 ? Math.round((cashRevenue / recorded) * 100) : 0;
-    const upiSharePct = recorded > 0 ? 100 - cashSharePct : 0;
+    const upiSharePct = recorded > 0 ? Math.round(((upiRevenue + swiggyRevenue + zomatoRevenue) / recorded) * 100) : 0;
     const qrSharePct = totalOrders > 0 ? Math.round((qrOrdersCount / totalOrders) * 100) : 0;
     const posSharePct = totalOrders > 0 ? 100 - qrSharePct : 0;
 
@@ -256,6 +301,12 @@ export default function MasterDashboard({
       cashCount,
       upiRevenue,
       upiCount,
+      swiggyRevenue,
+      swiggyCount,
+      zomatoRevenue,
+      zomatoCount,
+      digitalRevenue: upiRevenue + swiggyRevenue + zomatoRevenue,
+      digitalCount: upiCount + swiggyCount + zomatoCount,
       unmarkedCount,
       unmarkedRevenue,
       qrOrdersCount,
@@ -376,14 +427,19 @@ export default function MasterDashboard({
         let revenue = 0;
         let cashRevenue = 0;
         let upiRevenue = 0;
+        let swiggyRevenue = 0;
+        let zomatoRevenue = 0;
         let inKitchen = 0;
         const itemQtyMap = {};
 
         unitOrders.forEach(o => {
           const amt = Number(o.totalAmount) || 0;
+          const ch = getOrderPaymentChannel(o);
           revenue += amt;
-          if (o.paymentMethod === 'cash') cashRevenue += amt;
-          else if (o.paymentMethod === 'upi') upiRevenue += amt;
+          if (ch === 'cash') cashRevenue += amt;
+          else if (ch === 'upi') upiRevenue += amt;
+          else if (ch === 'swiggy') swiggyRevenue += amt;
+          else if (ch === 'zomato') zomatoRevenue += amt;
           if (o.status !== 'completed' && !o.dismissedFromKitchen && !isHDOrder(o)) {
             inKitchen += 1;
           }
@@ -400,6 +456,8 @@ export default function MasterDashboard({
           ordersCount: unitOrders.length,
           cashRevenue,
           upiRevenue,
+          swiggyRevenue,
+          zomatoRevenue,
           inKitchen,
           topDish: topDishEntry ? `${topDishEntry[0]} (${topDishEntry[1]})` : 'No sales in period'
         };
@@ -425,7 +483,7 @@ export default function MasterDashboard({
         o.orderType === 'hd' ? 'COC HD' : 'REGULAR',
         `"${dt}"`,
         `"${(o.status || 'new').toUpperCase()}"`,
-        `"${(o.paymentMethod || 'unmarked').toUpperCase()}"`,
+        `"${getOrderPaymentLabel(o)}"`,
         `"${itemsStr.replace(/"/g, '""')}"`,
         o.totalAmount || 0
       ];
@@ -931,13 +989,17 @@ export default function MasterDashboard({
 
           <div className="kpi-card status-card">
             <div className="kpi-top">
-              <span className="kpi-label">ONLINE (UPI)</span>
+              <span className="kpi-label">ONLINE • SWIGGY • ZOMATO</span>
               <Smartphone size={16} color="var(--mf-online)" />
             </div>
             <div className="kpi-value" style={{ color: 'var(--mf-online)' }}>
-              ₹{companyMetrics.upiRevenue.toLocaleString('en-IN')}
+              ₹{companyMetrics.digitalRevenue.toLocaleString('en-IN')}
             </div>
-            <div className="kpi-sub">{companyMetrics.upiCount} orders ({companyMetrics.upiSharePct}%)</div>
+            <div className="kpi-sub">
+              UPI ₹{companyMetrics.upiRevenue.toLocaleString('en-IN')}
+              {companyMetrics.swiggyCount > 0 ? ` • Swiggy ₹${companyMetrics.swiggyRevenue.toLocaleString('en-IN')}` : ''}
+              {companyMetrics.zomatoCount > 0 ? ` • Zomato ₹${companyMetrics.zomatoRevenue.toLocaleString('en-IN')}` : ''}
+            </div>
           </div>
         </div>
 
@@ -949,7 +1011,7 @@ export default function MasterDashboard({
                 Cash Share: {companyMetrics.cashSharePct}% (₹{companyMetrics.cashRevenue.toLocaleString('en-IN')})
               </span>
               <span style={{ color: 'var(--mf-online)' }}>
-                Online Share: {companyMetrics.upiSharePct}% (₹{companyMetrics.upiRevenue.toLocaleString('en-IN')})
+                Online / Delivery: {companyMetrics.upiSharePct}% (₹{companyMetrics.digitalRevenue.toLocaleString('en-IN')})
               </span>
             </div>
             <div className="master-split-track">
@@ -985,11 +1047,12 @@ export default function MasterDashboard({
 
           <div className="master-outlets-grid">
             {outletPerformanceList.map((entry, idx) => {
-              const { outlet, revenue, ordersCount, cashRevenue, upiRevenue, inKitchen, topDish } = entry;
+              const { outlet, revenue, ordersCount, cashRevenue, upiRevenue, swiggyRevenue, zomatoRevenue, inKitchen, topDish } = entry;
+              const onlineAndAgg = upiRevenue + swiggyRevenue + zomatoRevenue;
               const revPct = companyMetrics.totalRevenue > 0
                 ? Math.round((revenue / companyMetrics.totalRevenue) * 100)
                 : 0;
-              const payTotal = cashRevenue + upiRevenue;
+              const payTotal = cashRevenue + onlineAndAgg;
               const cashPct = payTotal > 0 ? Math.round((cashRevenue / payTotal) * 100) : 0;
               const upiPct = payTotal > 0 ? 100 - cashPct : 0;
               const isExpanded = expandedOutletId === outlet.id;
@@ -1049,6 +1112,18 @@ export default function MasterDashboard({
                         <span>Cash <strong style={{ color: 'var(--mf-cash)' }}>₹{cashRevenue.toLocaleString('en-IN')}</strong></span>
                         <span className="master-quick-sep">•</span>
                         <span>Online <strong style={{ color: 'var(--mf-online)' }}>₹{upiRevenue.toLocaleString('en-IN')}</strong></span>
+                        {swiggyRevenue > 0 && (
+                          <>
+                            <span className="master-quick-sep">•</span>
+                            <span>Swiggy <strong style={{ color: '#EA580C' }}>₹{swiggyRevenue.toLocaleString('en-IN')}</strong></span>
+                          </>
+                        )}
+                        {zomatoRevenue > 0 && (
+                          <>
+                            <span className="master-quick-sep">•</span>
+                            <span>Zomato <strong style={{ color: '#DC2626' }}>₹{zomatoRevenue.toLocaleString('en-IN')}</strong></span>
+                          </>
+                        )}
                         {inKitchen > 0 && (
                           <>
                             <span className="master-quick-sep">•</span>

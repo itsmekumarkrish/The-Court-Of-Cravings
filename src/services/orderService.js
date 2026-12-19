@@ -674,13 +674,23 @@ export function clearOrdersForRestaurant(restaurantId) {
 }
 
 export async function syncOrdersFromCloud(outletId = null) {
+  const relPath = outletId && outletId !== PRIMARY_OUTLET_ID
+    ? `orders/byOutlet/${outletId}`
+    : 'orders';
   try {
-    const dbRef = outletId && outletId !== PRIMARY_OUTLET_ID
-      ? ref(rtdb, `orders/byOutlet/${outletId}`)
-      : ref(rtdb, 'orders');
-    const snapshot = await get(dbRef);
+    let val;
+    try {
+      const snapshot = await Promise.race([
+        get(ref(rtdb, relPath)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('RTDB SDK timeout')), 6500))
+      ]);
+      val = snapshot.val();
+    } catch {
+      const restResp = await fetch(`https://court-of-cravings-default-rtdb.firebaseio.com/${relPath}.json`);
+      if (!restResp.ok) throw new Error(`HTTP ${restResp.status}`);
+      val = await restResp.json();
+    }
     notifySyncStatus('connected');
-    const val = snapshot.val();
     const cloudList = val ? normalizeFirebaseOrders(val, outletId) : [];
     const orderList = applyOfflineQueueToOrders(cloudList, outletId);
     persistLocalOrders(orderList, outletId);
