@@ -1,0 +1,54 @@
+{
+  "manifest_version": 3,
+  "name": "Mysuru Express — Swiggy & Zomato Bridge",
+  "short_name": "MFC Delivery Bridge",
+  "version": "1.0.0",
+  "description": "Zero-cost live order capture from logged-in Swiggy & Zomato Partner tabs straight into Myfoodcart POS, Counter EPSON Printer & Reports.",
+  "permissions": [
+    "storage",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "*://*.swiggy.com/*",
+    "*://*.zomato.com/*",
+    "https://court-of-cravings-default-rtdb.firebaseio.com/*"
+  ],
+  "icons": {
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Mysuru Express — Swiggy & Zomato Bridge",
+    "default_icon": {
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.swiggy.com/*",
+        "*://*.zomato.com/*"
+      ],
+      "js": [
+        "page-hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "*://*.swiggy.com/*",
+        "*://*.zomato.com/*"
+      ],
+      "js": [
+        "content-bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -1,6 +1,15 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { placeOrder, subscribeToPendingOfflineSync } from '../services/orderService';
 import { getOutlets, getOutletById, canRoleAccessView, subscribeToCompanyAndOutlets } from '../services/outletService';
+import {
+  isDeliveryEnabledOutlet,
+  getLocalDeliveryOrders,
+  readStoredDeliveryAutoPrint,
+  setStoredDeliveryAutoPrint,
+  claimDeliveryOrderAutoPrint,
+  playDeliveryBellSound,
+  subscribeToLocalDelivery
+} from '../services/deliverySandboxService';
 import {
   getMenuOverrides,
   subscribeToMenuOverrides,
@@ -53,7 +62,7 @@ import {
 import {
   Search, X, Banknote, Smartphone,
   Bluetooth, CheckCircle2, AlertCircle, Loader2, Trash2, Printer, Building2, Lock, Unlock,
-  Minus, Plus, Usb, RefreshCw, Download
+  Minus, Plus, Usb, RefreshCw, Download, Bike
 } from 'lucide-react';
 
 const HD_AUTH_STORAGE_KEY = 'coc_hd_authenticated_v1';
@@ -143,6 +152,15 @@ export default function CafeOrderTaking({
   const [isIpSettingsUnlocked, setIsIpSettingsUnlocked] = useState(false);
   const [showIpAuthModal, setShowIpAuthModal] = useState(false);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [deliveryAutoPrintPref, setDeliveryAutoPrintPref] = useState(() => ({
+    outletId: currentRestaurantId,
+    enabled: readStoredDeliveryAutoPrint(currentRestaurantId)
+  }));
+  const [deliveryBgToast, setDeliveryBgToast] = useState('');
+  const deliverySeenIdsRef = useRef(new Set());
+  const deliveryHydratedRef = useRef(false);
+  const deliveryAutoPrintEnabledRef = useRef(true);
+  const deliveryRestaurantRef = useRef(null);
   const isWinApp = isWindowsDesktopApp();
 
   useEffect(() => {
@@ -207,6 +225,88 @@ export default function CafeOrderTaking({
   const restaurant = useMemo(() => {
     return outlets.find(o => o.id === currentRestaurantId) || getOutletById(currentRestaurantId);
   }, [outlets, currentRestaurantId]);
+
+  const supportsDeliveryBgPrint = isDeliveryEnabledOutlet(restaurant?.id);
+  const deliveryAutoPrintEnabled =
+    deliveryAutoPrintPref.outletId === restaurant.id
+      ? deliveryAutoPrintPref.enabled
+      : readStoredDeliveryAutoPrint(restaurant.id);
+
+  useEffect(() => {
+    deliveryRestaurantRef.current = restaurant;
+    deliveryAutoPrintEnabledRef.current = deliveryAutoPrintEnabled;
+  }, [restaurant, deliveryAutoPrintEnabled]);
+
+  const handleToggleDeliveryAutoPrint = () => {
+    const next = !deliveryAutoPrintEnabled;
+    setStoredDeliveryAutoPrint(restaurant.id, next);
+    setDeliveryAutoPrintPref({ outletId: restaurant.id, enabled: next });
+  };
+
+  useEffect(() => {
+    if (!isDeliveryEnabledOutlet(currentRestaurantId)) return undefined;
+
+    let active = true;
+    const pendingTimers = new Set();
+    let toastTimer = null;
+
+    const showBgToast = (msg) => {
+      if (!active) return;
+      setDeliveryBgToast(msg);
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        if (active) setDeliveryBgToast('');
+      }, 4500);
+    };
+
+    deliverySeenIdsRef.current = new Set(getLocalDeliveryOrders(currentRestaurantId).map(o => o.id));
+    deliveryHydratedRef.current = false;
+
+    const unsubDelivery = subscribeToLocalDelivery(currentRestaurantId, ({ orders, autoPrintEnabled: nextAutoPrint, source }) => {
+      if (typeof nextAutoPrint === 'boolean') {
+        setDeliveryAutoPrintPref({ outletId: currentRestaurantId, enabled: nextAutoPrint });
+      }
+      if (source !== 'firebase') return;
+
+      if (!deliveryHydratedRef.current) {
+        orders.forEach(o => { if (o?.id) deliverySeenIdsRef.current.add(o.id); });
+        deliveryHydratedRef.current = true;
+        return;
+      }
+
+      const brandNewOrders = orders.filter(
+        o => o?.id && !deliverySeenIdsRef.current.has(o.id) && o.status === 'new' && !o.isSampleDemo
+      );
+      orders.forEach(o => { if (o?.id) deliverySeenIdsRef.current.add(o.id); });
+
+      brandNewOrders.forEach((ord) => {
+        // Delay slightly so if Swiggy/Zomato Hub tab is open, it claims auto-print first
+        const timerId = setTimeout(async () => {
+          pendingTimers.delete(timerId);
+          if (!active || !deliveryAutoPrintEnabledRef.current) return;
+          if (!claimDeliveryOrderAutoPrint(currentRestaurantId, ord.id)) return;
+
+          const platLabel = (ord.platform || ord.orderSource) === 'zomato' ? 'Zomato' : 'Swiggy';
+          playDeliveryBellSound();
+          showBgToast(`New ${platLabel} #${ord.id} — Printing to Counter printer...`);
+          try {
+            const msg = await printOrderAutomatically(ord, deliveryRestaurantRef.current, () => {});
+            showBgToast(typeof msg === 'string' ? `${platLabel} #${ord.id}: ${msg}` : `Printed ${platLabel} #${ord.id}!`);
+          } catch (err) {
+            showBgToast(`${platLabel} #${ord.id} received (Printer: ${err?.message || 'check connection'})`);
+          }
+        }, 180);
+        pendingTimers.add(timerId);
+      });
+    });
+
+    return () => {
+      active = false;
+      unsubDelivery();
+      pendingTimers.forEach(id => clearTimeout(id));
+      if (toastTimer) clearTimeout(toastTimer);
+    };
+  }, [currentRestaurantId]);
 
   const supportsKannada = isKannadaSupportedOutlet(restaurant?.id);
   const menuLang = supportsKannada ? preferredMenuLang : 'en';
@@ -751,18 +851,47 @@ export default function CafeOrderTaking({
     <div className="pos-page-wrapper">
       {/* Compact White Counter POS Controls Strip */}
       <div
-        className={`reports-toolbar-card pos-toolbar-card${pendingSyncCount > 0 ? ' has-pending-sync' : ''}`}
+        className={`reports-toolbar-card pos-toolbar-card${(pendingSyncCount > 0 || deliveryBgToast) ? ' has-pending-sync' : ''}`}
       >
-        {pendingSyncCount > 0 && (
-          <div className="pos-pending-sync-pill">
-            <span>
-              {pendingSyncCount} offline bill{pendingSyncCount > 1 ? 's' : ''} queued (will sync when online)
-            </span>
+        {(pendingSyncCount > 0 || deliveryBgToast) && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }}>
+            {pendingSyncCount > 0 && (
+              <div className="pos-pending-sync-pill">
+                <span>
+                  {pendingSyncCount} offline bill{pendingSyncCount > 1 ? 's' : ''} queued (will sync when online)
+                </span>
+              </div>
+            )}
+            {deliveryBgToast && (
+              <div className="pos-pending-sync-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', background: '#ECFDF5', color: '#065F46', borderColor: '#A7F3D0' }} id="pos-delivery-bg-toast">
+                <Bike size={13} />
+                <span>{deliveryBgToast}</span>
+              </div>
+            )}
           </div>
         )}
 
         <div className="reports-toolbar-actions">
           {supportsKannada && <MenuLanguageToggle idPrefix="pos" />}
+
+          {supportsDeliveryBgPrint && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={deliveryAutoPrintEnabled}
+              onClick={handleToggleDeliveryAutoPrint}
+              className={`reports-action-btn ${deliveryAutoPrintEnabled ? 'rawbt' : 'secondary'}`}
+              title={
+                deliveryAutoPrintEnabled
+                  ? 'Background Swiggy/Zomato Auto-Print is ON (prints online orders automatically even while on Counter POS). Click to pause.'
+                  : 'Background Swiggy/Zomato Auto-Print is OFF. Click to print incoming online orders automatically from Counter POS.'
+              }
+              id="pos-delivery-autoprint-toggle-btn"
+            >
+              <Bike size={13} />
+              <span>{deliveryAutoPrintEnabled ? 'Online Print: ON' : 'Online Print: OFF'}</span>
+            </button>
+          )}
 
           <button
             type="button"

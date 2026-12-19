@@ -28,6 +28,7 @@ import {
   canRoleAccessView,
   subscribeToCompanyAndOutlets
 } from './services/outletService';
+import { isDeliveryEnabledOutlet } from './services/deliverySandboxService';
 import {
   ChefHat, QrCode, Smartphone, Lock, BarChart3, FileText, UtensilsCrossed,
   Menu, X, RefreshCw, ChevronRight, Building2, ShoppingBag, Columns2,
@@ -762,7 +763,7 @@ export default function App() {
   };
 
   const renderDesktopNavButtons = () => {
-    const supportsDeliveryHub = Boolean(currentRestaurantId) && currentRestaurantId !== 'court-diyanvi';
+    const supportsDeliveryHub = isDeliveryEnabledOutlet(currentRestaurantId);
     const navItems = [
       {
         view: 'pos',
@@ -1438,7 +1439,7 @@ export default function App() {
                     </button>
                   )}
 
-                  {currentRestaurantId !== 'court-diyanvi' && canView('delivery') && (
+                  {isDeliveryEnabledOutlet(currentRestaurantId) && canView('delivery') && (
                     <button
                       type="button"
                       className={`mobile-drawer-item ${activeView === 'delivery' ? 'active' : ''}`}

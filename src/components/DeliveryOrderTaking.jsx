@@ -20,7 +20,11 @@ import {
   clearCompletedDeliveryOrders,
   clearLocalDeliveryOrders,
   computeTodayDeliveryStats,
-  subscribeToLocalDelivery
+  subscribeToLocalDelivery,
+  readStoredDeliveryAutoPrint,
+  setStoredDeliveryAutoPrint,
+  claimDeliveryOrderAutoPrint,
+  playDeliveryBellSound
 } from '../services/deliverySandboxService';
 import {
   printOrderAutomatically,
@@ -70,44 +74,12 @@ import {
 } from 'lucide-react';
 
 const DELIVERY_VIEW_MODE_KEY = 'coc_delivery_menu_view_v1';
-const getDeliveryAutoPrintKey = (outletId) => `coc_delivery_autoprint_v1_${outletId}`;
-
-const readStoredDeliveryAutoPrint = (outletId) => {
-  if (typeof window === 'undefined') return false;
-  return localStorage.getItem(getDeliveryAutoPrintKey(outletId)) === 'true';
-};
 
 const POS_GRID_CLASS = {
   grid: 'grid-mode',
   'grid-6': 'grid-6-mode',
   'grid-8': 'grid-8-mode'
 };
-
-function playDeliveryBellSound() {
-  if (typeof window === 'undefined') return;
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const notes = [880, 1174.66];
-    notes.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.value = freq;
-      const start = ctx.currentTime + i * 0.14;
-      gain.gain.setValueAtTime(0.001, start);
-      gain.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + 0.25);
-    });
-  } catch {
-    // Ignore WebAudio block before user gesture
-  }
-}
 
 function getSlaTimerMeta(isoStr, nowMs, isDone) {
   if (!isoStr) return { label: '00:00', level: 'ok' };
@@ -211,9 +183,12 @@ export default function DeliveryOrderTaking({
 
     const unsubMenu = subscribeToMenuOverrides((next) => setMenuOverrides(next));
     const unsubOutlets = subscribeToCompanyAndOutlets((nextOutlets) => setOutlets(nextOutlets));
-    const unsubDelivery = subscribeToLocalDelivery(currentRestaurantId, ({ orders, priceMap: nextMap, source }) => {
+    const unsubDelivery = subscribeToLocalDelivery(currentRestaurantId, ({ orders, priceMap: nextMap, autoPrintEnabled: nextAutoPrint, source }) => {
       setDeliveryOrders(orders);
       setPriceMap(nextMap);
+      if (typeof nextAutoPrint === 'boolean') {
+        setAutoPrintPref({ outletId: currentRestaurantId, enabled: nextAutoPrint });
+      }
 
       if (source === 'firebase') {
         if (!firebaseHydratedRef.current) {
@@ -231,7 +206,11 @@ export default function DeliveryOrderTaking({
           const platLabel = (newest.platform || newest.orderSource) === 'zomato' ? 'Zomato' : 'Swiggy';
           showToastMsg(`New ${platLabel} Order #${newest.id}!`);
           if (autoPrintEnabledRef.current && triggerAutoPrintRef.current) {
-            triggerAutoPrintRef.current(newest, { toastOnly: true });
+            brandNewOrders.forEach(ord => {
+              if (claimDeliveryOrderAutoPrint(currentRestaurantId, ord.id)) {
+                triggerAutoPrintRef.current(ord, { toastOnly: true });
+              }
+            });
           }
         }
       }
@@ -487,9 +466,7 @@ export default function DeliveryOrderTaking({
 
   const handleToggleAutoPrint = () => {
     const next = !autoPrintEnabled;
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(getDeliveryAutoPrintKey(restaurant.id), next ? 'true' : 'false');
-    }
+    setStoredDeliveryAutoPrint(restaurant.id, next);
     setAutoPrintPref({ outletId: restaurant.id, enabled: next });
   };
 

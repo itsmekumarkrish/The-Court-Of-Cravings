@@ -1,0 +1,295 @@
+// content-bridge.js (ISOLATED world)
+// Collects incoming order objects from passive network hooks and DOM fallback,
+// normalizes them into the Myfoodcart schema, and sends them to background.js.
+
+(function () {
+  if (window.__mfcContentBridgeInstalled) return;
+  window.__mfcContentBridgeInstalled = true;
+
+  const IGNORED_STATUS_RE = /(delivered|completed|cancelled|canceled|rejected|expired|settled|archived|past)/i;
+  const ACTIVE_STATUS_RE = /(new|incoming|pending|created|placed|unconfirmed|accept|preparing|confirmed|cooking)/i;
+
+  const localSeenHashes = new Set();
+  let lastDomScanAt = 0;
+
+  function detectPlatform() {
+    const host = (window.location && window.location.hostname ? window.location.hostname : '').toLowerCase();
+    if (host.includes('zomato.com')) return 'zomato';
+    if (host.includes('swiggy.com')) return 'swiggy';
+    return '';
+  }
+
+  function toNumber(val, fallback = 0) {
+    if (typeof val === 'number' && Number.isFinite(val)) return val;
+    if (typeof val === 'string') {
+      const cleaned = val.replace(/[^0-9.-]/g, '');
+      const parsed = Number(cleaned);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    return fallback;
+  }
+
+  function normalizeItemList(rawItems) {
+    if (!Array.isArray(rawItems)) return [];
+    const out = [];
+    rawItems.forEach((raw, idx) => {
+      if (!raw || typeof raw !== 'object') return;
+      const name = String(
+        raw.name ||
+        raw.item_name ||
+        raw.itemName ||
+        raw.dishName ||
+        raw.dish_name ||
+        raw.title ||
+        ''
+      ).trim();
+      if (!name) return;
+
+      const qty = Math.max(1, Math.round(toNumber(raw.quantity ?? raw.qty ?? raw.count, 1)));
+      const unitOrLinePrice = toNumber(
+        raw.unit_price ?? raw.unitPrice ?? raw.price ?? raw.base_price ?? raw.final_price ?? raw.total ?? raw.amount,
+        0
+      );
+      const unitPrice = unitOrLinePrice > 0
+        ? (raw.total && !raw.unit_price && !raw.price && qty > 1 ? Math.round(unitOrLinePrice / qty) : Math.round(unitOrLinePrice))
+        : 0;
+
+      const variants = Array.isArray(raw.variants)
+        ? raw.variants.map(v => v && (v.name || v.title)).filter(Boolean)
+        : [];
+      const addons = Array.isArray(raw.addons)
+        ? raw.addons.map(a => a && (a.name || a.title)).filter(Boolean)
+        : [];
+      const suffixParts = [...variants, ...addons];
+      const fullName = suffixParts.length > 0 ? `${name} (${suffixParts.join(', ')})` : name;
+
+      out.push({
+        id: String(raw.id || raw.item_id || raw.itemId || `ext-${idx + 1}`),
+        name: fullName,
+        price: Math.max(0, unitPrice),
+        quantity: qty
+      });
+    });
+    return out;
+  }
+
+  function isLikelyOrderObject(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+    const hasId = Boolean(
+      obj.order_id || obj.orderId || obj.display_id || obj.displayId || obj.order_number || obj.orderNumber || obj.tab_id
+    );
+    const rawItems = obj.items || obj.order_items || obj.orderItems || obj.dishes || obj.cart_items || obj.cartItems;
+    return hasId && Array.isArray(rawItems) && rawItems.length > 0;
+  }
+
+  function extractOrdersFromJson(root, platform) {
+    const found = [];
+    const queue = [{ node: root, depth: 0 }];
+    const visited = new Set();
+
+    while (queue.length > 0 && found.length < 25) {
+      const { node, depth } = queue.shift();
+      if (!node || typeof node !== 'object' || depth > 7) continue;
+      if (visited.has(node)) continue;
+      visited.add(node);
+
+      if (Array.isArray(node)) {
+        for (let i = 0; i < node.length; i += 1) {
+          queue.push({ node: node[i], depth: depth + 1 });
+        }
+        continue;
+      }
+
+      if (isLikelyOrderObject(node)) {
+        const statusRaw = String(
+          node.order_status || node.orderStatus || node.status || node.state || node.tab || ''
+        ).trim();
+        if (statusRaw && IGNORED_STATUS_RE.test(statusRaw)) {
+          continue;
+        }
+        if (statusRaw && !ACTIVE_STATUS_RE.test(statusRaw)) {
+          // If it's an unrecognized non-active state (like "dispatched" / "picked_up"), skip it
+          if (/(dispatch|picked|out_for_delivery|handed)/i.test(statusRaw)) continue;
+        }
+
+        const rawId = String(
+          node.display_id || node.displayId || node.order_id || node.orderId || node.order_number || node.orderNumber || ''
+        ).trim();
+        const items = normalizeItemList(
+          node.items || node.order_items || node.orderItems || node.dishes || node.cart_items || node.cartItems
+        );
+        if (!rawId || items.length === 0) continue;
+
+        const computedSubtotal = items.reduce((s, it) => s + it.price * it.quantity, 0);
+        const packagingCharge = Math.max(0, Math.round(toNumber(
+          node.packaging_charge ?? node.packagingCharge ?? node.packing_charges ?? 0,
+          0
+        )));
+        const rawTotal = toNumber(
+          node.order_total ?? node.orderTotal ?? node.total_amount ?? node.totalAmount ?? node.net_amount ?? node.total ?? node.payable_amount,
+          0
+        );
+        const totalAmount = rawTotal > 0 ? Math.round(rawTotal) : Math.max(0, computedSubtotal + packagingCharge);
+
+        const customerObj = node.customer || node.user || {};
+        const customerName = String(
+          node.customer_name || node.customerName || customerObj.name || customerObj.first_name || ''
+        ).trim();
+        const notes = String(
+          node.cooking_instructions || node.cookingInstructions || node.instructions || node.notes || node.order_notes || ''
+        ).trim();
+
+        found.push({
+          platform,
+          platformOrderId: rawId.replace(/^#/, ''),
+          customerName,
+          items,
+          subtotalAmount: computedSubtotal > 0 ? computedSubtotal : totalAmount,
+          packagingCharge,
+          totalAmount,
+          notes,
+          capturedSource: 'network-json'
+        });
+        continue;
+      }
+
+      const values = Object.values(node);
+      for (let i = 0; i < values.length; i += 1) {
+        if (values[i] && typeof values[i] === 'object') {
+          queue.push({ node: values[i], depth: depth + 1 });
+        }
+      }
+    }
+
+    return found;
+  }
+
+  function extractOrdersFromDom(platform) {
+    const orders = [];
+    const selectors = [
+      '[data-testid*="order"]',
+      '[class*="order-card"]',
+      '[class*="OrderCard"]',
+      '[class*="orderCard"]'
+    ];
+    const candidates = document.querySelectorAll(selectors.join(','));
+    candidates.forEach((el) => {
+      const text = (el.innerText || '').trim();
+      if (!text || text.length < 20 || text.length > 1800) return;
+      if (IGNORED_STATUS_RE.test(text) && !/\b(new|accept|incoming)\b/i.test(text)) return;
+
+      const idMatch = text.match(/(?:Order\s*(?:ID|#)?\s*[:#]?\s*|#)(\d{5,14})/i);
+      if (!idMatch) return;
+      const platformOrderId = idMatch[1];
+
+      const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+      const items = [];
+      lines.forEach((line, idx) => {
+        const m = line.match(/^(\d+)\s*[x×]\s+(.+?)(?:\s+(?:₹|Rs\.?)\s*(\d+(?:\.\d+)?))?$/i)
+          || line.match(/^(.+?)\s+[x×]\s*(\d+)(?:\s+(?:₹|Rs\.?)\s*(\d+(?:\.\d+)?))?$/i);
+        if (m) {
+          const isQtyFirst = /^\d+$/.test(m[1]);
+          const qty = Math.max(1, parseInt(isQtyFirst ? m[1] : m[2], 10) || 1);
+          const name = String(isQtyFirst ? m[2] : m[1]).trim();
+          const linePrice = toNumber(m[3], 0);
+          if (name && name.length < 80) {
+            items.push({
+              id: `dom-${idx + 1}`,
+              name,
+              price: linePrice > 0 ? Math.round(linePrice / qty) : 0,
+              quantity: qty
+            });
+          }
+        }
+      });
+
+      if (items.length === 0) return;
+
+      const totalMatch = text.match(/(?:Total|Payable|Grand\s*Total|Bill)\s*[:-]?\s*(?:₹|Rs\.?)\s*(\d+(?:,\d+)*(?:\.\d+)?)/i);
+      const fallbackSum = items.reduce((s, it) => s + it.price * it.quantity, 0);
+      const totalAmount = totalMatch ? Math.round(toNumber(totalMatch[1], fallbackSum)) : fallbackSum;
+
+      orders.push({
+        platform,
+        platformOrderId,
+        customerName: '',
+        items,
+        subtotalAmount: fallbackSum > 0 ? fallbackSum : totalAmount,
+        packagingCharge: 0,
+        totalAmount,
+        notes: '',
+        capturedSource: 'dom-card'
+      });
+    });
+    return orders;
+  }
+
+  function dispatchCapturedOrders(orders) {
+    if (!Array.isArray(orders) || orders.length === 0) return;
+    const fresh = orders.filter((ord) => {
+      const key = `${ord.platform}:${ord.platformOrderId}`;
+      if (!ord.platformOrderId || localSeenHashes.has(key)) return false;
+      localSeenHashes.add(key);
+      return true;
+    });
+    if (fresh.length === 0) return;
+
+    try {
+      chrome.runtime.sendMessage({
+        type: 'CAPTURE_ORDERS',
+        orders: fresh
+      }, () => {
+        void chrome.runtime.lastError;
+      });
+    } catch {
+      // Ignore if extension context invalidated after reload
+    }
+  }
+
+  window.addEventListener('message', (event) => {
+    if (event.source !== window || !event.data || event.data.source !== 'mfc-delivery-page-hook') {
+      return;
+    }
+    const platform = event.data.platform || detectPlatform();
+    if (!platform) return;
+    const extracted = extractOrdersFromJson(event.data.payload, platform);
+    dispatchCapturedOrders(extracted);
+  });
+
+  function scheduleDomScan(force = false) {
+    const platform = detectPlatform();
+    if (!platform) return [];
+    const now = Date.now();
+    if (!force && now - lastDomScanAt < 2500) return [];
+    lastDomScanAt = now;
+    const found = extractOrdersFromDom(platform);
+    dispatchCapturedOrders(found);
+    return found;
+  }
+
+  const observer = new MutationObserver(() => {
+    scheduleDomScan(false);
+  });
+
+  if (document.body) {
+    observer.observe(document.body, { childList: true, subtree: true });
+    setTimeout(() => scheduleDomScan(true), 2000);
+  }
+
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!msg || typeof msg !== 'object') return false;
+    if (msg.type === 'SCAN_ACTIVE_TAB') {
+      const platform = detectPlatform();
+      const found = extractOrdersFromDom(platform);
+      dispatchCapturedOrders(found);
+      sendResponse({
+        ok: true,
+        platform,
+        detectedCount: found.length,
+        orders: found
+      });
+      return true;
+    }
+    return false;
+  });
+})();

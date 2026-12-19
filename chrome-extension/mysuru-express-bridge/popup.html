@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Mysuru Express — Swiggy & Zomato Bridge</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="card">
+    <header class="head">
+      <div>
+        <h1>Mysuru Express Bridge</h1>
+        <p>Swiggy &amp; Zomato → Counter POS &amp; Printer</p>
+      </div>
+      <label class="switch" title="Pause or resume automatic capture">
+        <input type="checkbox" id="toggleEnabled" checked />
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <div class="status-box" id="tabStatusBox">
+      Checking active Chrome tab...
+    </div>
+
+    <div class="metrics">
+      <div class="metric">
+        <span class="label">Captured Today</span>
+        <strong id="capturedToday">0</strong>
+      </div>
+      <div class="metric">
+        <span class="label">Last Synced</span>
+        <strong id="lastOrderSummary">Waiting...</strong>
+      </div>
+    </div>
+
+    <div class="field-row">
+      <label for="outletInput">Target Outlet ID</label>
+      <div class="input-group">
+        <input type="text" id="outletInput" value="mysuru-express" />
+        <button type="button" id="saveOutletBtn" class="btn secondary">Save</button>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button type="button" id="scanTabBtn" class="btn primary">Scan Open Swiggy/Zomato Tab</button>
+      <div class="test-row">
+        <button type="button" id="testSwiggyBtn" class="btn swiggy">Test Swiggy Print</button>
+        <button type="button" id="testZomatoBtn" class="btn zomato">Test Zomato Print</button>
+      </div>
+      <button type="button" id="openHubBtn" class="btn link">Open Live Swiggy/Zomato Hub ↗</button>
+    </div>
+
+    <p class="feedback" id="feedbackMsg"></p>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

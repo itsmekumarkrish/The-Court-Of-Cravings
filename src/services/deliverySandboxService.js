@@ -5,7 +5,90 @@ import { ref, onValue, set, update, remove, get } from 'firebase/database';
 
 const DELIVERY_ORDERS_PREFIX = 'mfc_local_delivery_orders_v1_';
 const DELIVERY_PRICES_PREFIX = 'mfc_local_delivery_prices_v1_';
+const DELIVERY_AUTOPRINT_PREFIX = 'coc_delivery_autoprint_v1_';
+const DELIVERY_AUTOPRINTED_IDS_PREFIX = 'coc_delivery_autoprinted_ids_v1_';
 const DELIVERY_CHANNEL_NAME = 'mfc_local_delivery_channel_v1';
+
+export function isDeliveryEnabledOutlet(outletId) {
+  return Boolean(outletId) && outletId !== 'court-diyanvi';
+}
+
+export function getDeliveryAutoPrintKey(outletId = 'mysuru-express') {
+  return `${DELIVERY_AUTOPRINT_PREFIX}${outletId || 'mysuru-express'}`;
+}
+
+export function readStoredDeliveryAutoPrint(outletId = 'mysuru-express') {
+  if (typeof window === 'undefined') return true;
+  const raw = localStorage.getItem(getDeliveryAutoPrintKey(outletId));
+  return raw !== 'false';
+}
+
+export function setStoredDeliveryAutoPrint(outletId = 'mysuru-express', enabled = true) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(getDeliveryAutoPrintKey(outletId), enabled ? 'true' : 'false');
+  } catch (err) {
+    console.warn('Could not persist delivery auto-print preference:', err);
+  }
+  const detail = { type: 'autoprint', outletId };
+  window.dispatchEvent(new CustomEvent('local-delivery-updated', { detail }));
+  if (deliveryChannel) {
+    try {
+      deliveryChannel.postMessage(detail);
+    } catch {
+      // Ignore BroadcastChannel post error
+    }
+  }
+}
+
+/**
+ * Claim a brand-new delivery order for automatic KOT printing across open POS/Delivery tabs.
+ * Returns true only once per order ID so Counter POS and Delivery Hub never double-print.
+ */
+export function claimDeliveryOrderAutoPrint(outletId = 'mysuru-express', orderId = '') {
+  const cleanId = String(orderId || '').trim();
+  if (!cleanId || typeof window === 'undefined') return false;
+  const key = `${DELIVERY_AUTOPRINTED_IDS_PREFIX}${outletId || 'mysuru-express'}`;
+  try {
+    const raw = localStorage.getItem(key);
+    const list = raw ? JSON.parse(raw) : [];
+    const safeList = Array.isArray(list) ? list : [];
+    if (safeList.some(entry => entry && entry.id === cleanId)) {
+      return false;
+    }
+    const nextList = [{ id: cleanId, ts: Date.now() }, ...safeList].slice(0, 80);
+    localStorage.setItem(key, JSON.stringify(nextList));
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function playDeliveryBellSound() {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [880, 1174.66];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = freq;
+      const start = ctx.currentTime + i * 0.14;
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.25);
+    });
+  } catch {
+    // Ignore WebAudio block before user gesture
+  }
+}
 
 function sanitizeForRtdb(value) {
   if (Array.isArray(value)) {
@@ -554,6 +637,7 @@ export function subscribeToLocalDelivery(outletId, onUpdate) {
     onUpdate({
       orders: getLocalDeliveryOrders(outletId),
       priceMap: getLocalDeliveryPriceMap(outletId),
+      autoPrintEnabled: readStoredDeliveryAutoPrint(outletId),
       source
     });
   };
@@ -565,7 +649,11 @@ export function subscribeToLocalDelivery(outletId, onUpdate) {
   };
 
   const handleStorage = (e) => {
-    if (e.key === getOrdersStorageKey(outletId) || e.key === getPricesStorageKey(outletId)) {
+    if (
+      e.key === getOrdersStorageKey(outletId) ||
+      e.key === getPricesStorageKey(outletId) ||
+      e.key === getDeliveryAutoPrintKey(outletId)
+    ) {
       emitSnapshot('storage');
     }
   };
@@ -596,6 +684,7 @@ export function subscribeToLocalDelivery(outletId, onUpdate) {
         onUpdate({
           orders: remoteList,
           priceMap: getLocalDeliveryPriceMap(outletId),
+          autoPrintEnabled: readStoredDeliveryAutoPrint(outletId),
           source: 'firebase'
         });
       },
@@ -613,6 +702,7 @@ export function subscribeToLocalDelivery(outletId, onUpdate) {
         onUpdate({
           orders: getLocalDeliveryOrders(outletId),
           priceMap: remoteMap,
+          autoPrintEnabled: readStoredDeliveryAutoPrint(outletId),
           source: 'firebase'
         });
       },
