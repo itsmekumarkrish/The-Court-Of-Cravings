@@ -3822,16 +3822,38 @@ select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.4rem;
+  gap: 0.25rem;
 }
 
 .payment-mode-tag {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-  font-size: 0.66rem;
+  gap: 0.25rem;
+  font-size: 0.64rem;
   font-weight: 800;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.payment-mode-tag svg {
+  flex-shrink: 0;
+}
+
+@media (max-width: 420px) {
+  .payment-mode-box {
+    padding: 0.72rem 0.75rem;
+  }
+
+  .payment-mode-tag {
+    font-size: 0.59rem;
+    letter-spacing: 0.01em;
+    gap: 0.22rem;
+  }
+
+  .payment-mode-pct {
+    font-size: 0.7rem;
+  }
 }
 
 .payment-mode-tag.cash {
