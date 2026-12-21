@@ -66,20 +66,43 @@ const getOutletAuthStorageKey = (outletId) =>
 const getPosAuthStorageKey = (outletId) =>
   `coc_pos_authenticated_v1_${outletId}`;
 
+const isPersistentPosOutlet = (outletId) =>
+  Boolean(outletId) && outletId !== PRIMARY_OUTLET.id && getDefaultOutletView(outletId) === 'pos';
+
 const isOutletAuthStored = (outletId) => {
   if (typeof window === 'undefined') return false;
-  return (
+  if (
     sessionStorage.getItem(MASTER_AUTH_STORAGE_KEY) === 'true' ||
     sessionStorage.getItem(getOutletAuthStorageKey(outletId)) === 'true'
-  );
+  ) {
+    return true;
+  }
+  if (isPersistentPosOutlet(outletId)) {
+    try {
+      return localStorage.getItem(getOutletAuthStorageKey(outletId)) === 'true';
+    } catch {
+      return false;
+    }
+  }
+  return false;
 };
 
 const isPosAuthStored = (outletId) => {
   if (typeof window === 'undefined') return false;
-  return (
+  if (
     isOutletAuthStored(outletId) ||
     sessionStorage.getItem(getPosAuthStorageKey(outletId)) === 'true'
-  );
+  ) {
+    return true;
+  }
+  if (isPersistentPosOutlet(outletId)) {
+    try {
+      return localStorage.getItem(getPosAuthStorageKey(outletId)) === 'true';
+    } catch {
+      return false;
+    }
+  }
+  return false;
 };
 
 const isMasterHubHost = () => {
@@ -702,13 +725,29 @@ export default function App() {
     if (resolvedRole === 'cashier') {
       setIsPosAuthenticated(true);
       if (typeof window !== 'undefined') {
-        sessionStorage.setItem(getPosAuthStorageKey(currentRestaurantId), 'true');
+        const key = getPosAuthStorageKey(currentRestaurantId);
+        sessionStorage.setItem(key, 'true');
+        if (isPersistentPosOutlet(currentRestaurantId)) {
+          try {
+            localStorage.setItem(key, 'true');
+          } catch {
+            // Ignore storage quota issues
+          }
+        }
       }
     } else {
       setIsCafeAuthenticated(true);
       setIsPosAuthenticated(true);
       if (typeof window !== 'undefined') {
-        sessionStorage.setItem(getOutletAuthStorageKey(currentRestaurantId), 'true');
+        const key = getOutletAuthStorageKey(currentRestaurantId);
+        sessionStorage.setItem(key, 'true');
+        if (isPersistentPosOutlet(currentRestaurantId)) {
+          try {
+            localStorage.setItem(key, 'true');
+          } catch {
+            // Ignore storage quota issues
+          }
+        }
       }
     }
     setShowAuthModal(false);
@@ -738,13 +777,28 @@ export default function App() {
   };
 
   const handleLockCafe = () => {
+    if (
+      typeof window !== 'undefined' &&
+      isPersistentPosOutlet(currentRestaurantId) &&
+      !window.confirm('Lock Counter POS? You will need the PIN to unlock again.')
+    ) {
+      return;
+    }
     setIsMobileMenuOpen(false);
     setIsCafeAuthenticated(false);
     setIsPosAuthenticated(false);
     if (typeof window !== 'undefined') {
-      sessionStorage.removeItem(getOutletAuthStorageKey(currentRestaurantId));
-      sessionStorage.removeItem(getPosAuthStorageKey(currentRestaurantId));
+      const outletKey = getOutletAuthStorageKey(currentRestaurantId);
+      const posKey = getPosAuthStorageKey(currentRestaurantId);
+      sessionStorage.removeItem(outletKey);
+      sessionStorage.removeItem(posKey);
       sessionStorage.removeItem(MASTER_AUTH_STORAGE_KEY);
+      try {
+        localStorage.removeItem(outletKey);
+        localStorage.removeItem(posKey);
+      } catch {
+        // Ignore storage error
+      }
     }
     setIsMasterAuthenticated(false);
     if (activeOutlet.defaultView === 'pos' || getDefaultOutletView(currentRestaurantId) === 'pos') {
