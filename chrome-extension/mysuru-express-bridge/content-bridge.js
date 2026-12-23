@@ -166,9 +166,11 @@
 
   function parseDomItemsFromLines(lines) {
     const items = [];
-    lines.forEach((line) => {
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
       // Zomato summary lines often join items with commas: "1 x Rice Bath, 1 x Masala Dosa"
       const parts = /\d+\s*[x×]\s+/.test(line) ? line.split(/\s*,\s*(?=\d+\s*[x×]\s+)/) : [line];
+      let addedFromThisLine = 0;
       parts.forEach((segment) => {
         const clean = segment.trim();
         if (!clean) return;
@@ -186,10 +188,24 @@
               price: linePrice > 0 ? Math.round(linePrice / qty) : 0,
               quantity: qty
             });
+            addedFromThisLine += 1;
           }
         }
       });
-    });
+
+      // Zomato detail panel puts item price on the next line ("1 x Rice Bath" followed by "₹89")
+      if (addedFromThisLine === 1 && items.length > 0 && items[items.length - 1].price === 0 && i + 1 < lines.length) {
+        const nextPriceMatch = lines[i + 1].match(/^(?:₹|Rs\.?)\s*(\d+(?:\.\d+)?)$/);
+        if (nextPriceMatch) {
+          const lastItem = items[items.length - 1];
+          const amt = toNumber(nextPriceMatch[1], 0);
+          if (amt > 0) {
+            lastItem.price = Math.round(amt / lastItem.quantity);
+          }
+          i += 1;
+        }
+      }
+    }
     return items;
   }
 
@@ -225,14 +241,19 @@
       const items = parseDomItemsFromLines(lines);
       if (items.length === 0) return;
 
-      const byMatch = text.match(/\bBy\s+([A-Za-z][A-Za-z\s.]{1,40})/m);
+      const byMatch = text.match(/(?:Name\s*:\s*|\bBy\s+)([A-Za-z][A-Za-z\s.]{1,40})/m);
       const customerName = byMatch ? byMatch[1].trim() : '';
 
-      const totalMatch =
-        text.match(/(?:Total|Payable|Grand\s*Total|Bill)\s*[:-]?\s*(?:₹|Rs\.?)\s*(\d+(?:,\d+)*(?:\.\d+)?)/i) ||
-        text.match(/^\s*(?:₹|Rs\.?)\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$/im);
       const fallbackSum = items.reduce((s, it) => s + it.price * it.quantity, 0);
-      const totalAmount = totalMatch ? Math.round(toNumber(totalMatch[1], fallbackSum)) : fallbackSum;
+      const totalMatch = text.match(/(?:Total(?:\s+Bill)?|Payable|Grand\s*Total|Net\s*Amount)[^\n0-9]{0,20}(?:₹|Rs\.?)\s*(\d+(?:,\d+)*(?:\.\d+)?)/i);
+      let totalAmount = totalMatch ? Math.round(toNumber(totalMatch[1], fallbackSum)) : 0;
+      if (totalAmount <= 0) {
+        const standaloneMatches = Array.from(text.matchAll(/^\s*(?:₹|Rs\.?)\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$/gim));
+        const standaloneLast = standaloneMatches.length > 0
+          ? Math.round(toNumber(standaloneMatches[standaloneMatches.length - 1][1], 0))
+          : 0;
+        totalAmount = fallbackSum > 0 ? fallbackSum : standaloneLast;
+      }
 
       seenIdsInDom.add(platformOrderId);
       orders.push({
