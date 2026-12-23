@@ -6,8 +6,7 @@
   if (window.__mfcPageHookInstalled) return;
   window.__mfcPageHookInstalled = true;
 
-  const IGNORED_URL_RE = /(analytics|telemetry|metrics|sentry|Amplitude|mixpanel|pixel|fonts|static|assets|\.png|\.jpg|\.svg|\.css)/i;
-  const ORDER_URL_HINT_RE = /(order|rms|merchant|partner|vendor|kitchen|kds|dashboard|active|incoming|live|fetch|poll)/i;
+  const IGNORED_URL_RE = /(analytics|telemetry|metrics|sentry|amplitude|mixpanel|pixel|fonts|static|assets|favicon|\.png|\.jpg|\.jpeg|\.svg|\.css|\.woff)/i;
 
   function detectPlatform() {
     const host = (window.location && window.location.hostname ? window.location.hostname : '').toLowerCase();
@@ -19,7 +18,7 @@
   function looksRelevantUrl(url) {
     const str = String(url || '');
     if (!str || IGNORED_URL_RE.test(str)) return false;
-    return ORDER_URL_HINT_RE.test(str);
+    return true;
   }
 
   function postPayload(url, data) {
@@ -90,5 +89,35 @@
       }
       return origSend.apply(this, arguments);
     };
+  }
+
+  // Passive WebSocket listener for real-time incoming Zomato/Swiggy order pushes
+  if (typeof window.WebSocket === 'function') {
+    const OrigWebSocket = window.WebSocket;
+    window.WebSocket = function (...args) {
+      const ws = new OrigWebSocket(...args);
+      const wsUrl = String(args[0] || '');
+      ws.addEventListener('message', (event) => {
+        try {
+          if (typeof event.data !== 'string') return;
+          const trimmed = event.data.trim();
+          const jsonStart = trimmed.indexOf('{');
+          if (jsonStart < 0) return;
+          const parsed = JSON.parse(trimmed.slice(jsonStart));
+          postPayload(wsUrl, parsed);
+        } catch {
+          // Ignore non-JSON or socket.io heartbeat frames
+        }
+      });
+      return ws;
+    };
+    window.WebSocket.prototype = OrigWebSocket.prototype;
+    Object.keys(OrigWebSocket).forEach((k) => {
+      try {
+        window.WebSocket[k] = OrigWebSocket[k];
+      } catch {
+        // Ignore non-writable static properties
+      }
+    });
   }
 })();

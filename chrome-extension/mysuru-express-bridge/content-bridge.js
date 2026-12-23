@@ -76,9 +76,9 @@
   function isLikelyOrderObject(obj) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
     const hasId = Boolean(
-      obj.order_id || obj.orderId || obj.display_id || obj.displayId || obj.order_number || obj.orderNumber || obj.tab_id
+      obj.order_id || obj.orderId || obj.display_id || obj.displayId || obj.order_number || obj.orderNumber || obj.tab_id || obj.tabId
     );
-    const rawItems = obj.items || obj.order_items || obj.orderItems || obj.dishes || obj.cart_items || obj.cartItems;
+    const rawItems = obj.items || obj.order_items || obj.orderItems || obj.dishes || obj.cart_items || obj.cartItems || obj.order_dishes || obj.orderDishes;
     return hasId && Array.isArray(rawItems) && rawItems.length > 0;
   }
 
@@ -113,10 +113,10 @@
         }
 
         const rawId = String(
-          node.display_id || node.displayId || node.order_id || node.orderId || node.order_number || node.orderNumber || ''
+          node.display_id || node.displayId || node.order_id || node.orderId || node.order_number || node.orderNumber || node.tab_id || node.tabId || ''
         ).trim();
         const items = normalizeItemList(
-          node.items || node.order_items || node.orderItems || node.dishes || node.cart_items || node.cartItems
+          node.items || node.order_items || node.orderItems || node.dishes || node.cart_items || node.cartItems || node.order_dishes || node.orderDishes
         );
         if (!rawId || items.length === 0) continue;
 
@@ -164,37 +164,24 @@
     return found;
   }
 
-  function extractOrdersFromDom(platform) {
-    const orders = [];
-    const selectors = [
-      '[data-testid*="order"]',
-      '[class*="order-card"]',
-      '[class*="OrderCard"]',
-      '[class*="orderCard"]'
-    ];
-    const candidates = document.querySelectorAll(selectors.join(','));
-    candidates.forEach((el) => {
-      const text = (el.innerText || '').trim();
-      if (!text || text.length < 20 || text.length > 1800) return;
-      if (IGNORED_STATUS_RE.test(text) && !/\b(new|accept|incoming)\b/i.test(text)) return;
-
-      const idMatch = text.match(/(?:Order\s*(?:ID|#)?\s*[:#]?\s*|#)(\d{5,14})/i);
-      if (!idMatch) return;
-      const platformOrderId = idMatch[1];
-
-      const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-      const items = [];
-      lines.forEach((line, idx) => {
-        const m = line.match(/^(\d+)\s*[x×]\s+(.+?)(?:\s+(?:₹|Rs\.?)\s*(\d+(?:\.\d+)?))?$/i)
-          || line.match(/^(.+?)\s+[x×]\s*(\d+)(?:\s+(?:₹|Rs\.?)\s*(\d+(?:\.\d+)?))?$/i);
+  function parseDomItemsFromLines(lines) {
+    const items = [];
+    lines.forEach((line) => {
+      // Zomato summary lines often join items with commas: "1 x Rice Bath, 1 x Masala Dosa"
+      const parts = /\d+\s*[x×]\s+/.test(line) ? line.split(/\s*,\s*(?=\d+\s*[x×]\s+)/) : [line];
+      parts.forEach((segment) => {
+        const clean = segment.trim();
+        if (!clean) return;
+        const m = clean.match(/^(\d+)\s*[x×]\s+(.+?)(?:\s+(?:₹|Rs\.?)\s*(\d+(?:\.\d+)?))?$/i)
+          || clean.match(/^(.+?)\s+[x×]\s*(\d+)(?:\s+(?:₹|Rs\.?)\s*(\d+(?:\.\d+)?))?$/i);
         if (m) {
           const isQtyFirst = /^\d+$/.test(m[1]);
           const qty = Math.max(1, parseInt(isQtyFirst ? m[1] : m[2], 10) || 1);
           const name = String(isQtyFirst ? m[2] : m[1]).trim();
           const linePrice = toNumber(m[3], 0);
-          if (name && name.length < 80) {
+          if (name && name.length < 100) {
             items.push({
-              id: `dom-${idx + 1}`,
+              id: `dom-${items.length + 1}`,
               name,
               price: linePrice > 0 ? Math.round(linePrice / qty) : 0,
               quantity: qty
@@ -202,17 +189,56 @@
           }
         }
       });
+    });
+    return items;
+  }
 
+  function extractOrdersFromDom(platform) {
+    if (/orderHistory/i.test(window.location?.pathname || '')) {
+      return [];
+    }
+    const orders = [];
+    const seenIdsInDom = new Set();
+    const selectors = [
+      '[data-testid*="order"]',
+      '[class*="order-card"]',
+      '[class*="OrderCard"]',
+      '[class*="orderCard"]',
+      'div, section, article, li'
+    ];
+    const candidates = document.querySelectorAll(selectors.join(','));
+    candidates.forEach((el) => {
+      const text = (el.innerText || '').trim();
+      if (!text || text.length < 20 || text.length > 900) return;
+      if (IGNORED_STATUS_RE.test(text) && !/\b(new|accept|incoming|preparing|ready)\b/i.test(text)) return;
+
+      const idMatch = text.match(/(?:Order\s*)?(?:ID|#)\s*[:#]?\s*(\d{5,14})/i);
+      if (!idMatch) return;
+      const platformOrderId = idMatch[1];
+      if (seenIdsInDom.has(platformOrderId)) return;
+
+      // Ensure we picked an individual card rather than a wrapper containing multiple orders
+      const distinctIds = new Set(Array.from(text.matchAll(/(?:Order\s*)?(?:ID|#)\s*[:#]?\s*(\d{5,14})/gi)).map(m => m[1]));
+      if (distinctIds.size > 1) return;
+
+      const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+      const items = parseDomItemsFromLines(lines);
       if (items.length === 0) return;
 
-      const totalMatch = text.match(/(?:Total|Payable|Grand\s*Total|Bill)\s*[:-]?\s*(?:₹|Rs\.?)\s*(\d+(?:,\d+)*(?:\.\d+)?)/i);
+      const byMatch = text.match(/\bBy\s+([A-Za-z][A-Za-z\s.]{1,40})/m);
+      const customerName = byMatch ? byMatch[1].trim() : '';
+
+      const totalMatch =
+        text.match(/(?:Total|Payable|Grand\s*Total|Bill)\s*[:-]?\s*(?:₹|Rs\.?)\s*(\d+(?:,\d+)*(?:\.\d+)?)/i) ||
+        text.match(/^\s*(?:₹|Rs\.?)\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$/im);
       const fallbackSum = items.reduce((s, it) => s + it.price * it.quantity, 0);
       const totalAmount = totalMatch ? Math.round(toNumber(totalMatch[1], fallbackSum)) : fallbackSum;
 
+      seenIdsInDom.add(platformOrderId);
       orders.push({
         platform,
         platformOrderId,
-        customerName: '',
+        customerName,
         items,
         subtotalAmount: fallbackSum > 0 ? fallbackSum : totalAmount,
         packagingCharge: 0,
