@@ -198,6 +198,12 @@ input:checked + .slider::before {
   color: #FFFFFF;
 }
 
+.btn.menu-sync {
+  background: #FFF7ED;
+  color: #9A3412;
+  border: 1px solid #FDBA74;
+}
+
 .btn.link {
   background: transparent;
   color: #7C5824;

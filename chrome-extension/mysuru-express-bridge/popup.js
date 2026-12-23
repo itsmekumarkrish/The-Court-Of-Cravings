@@ -7,6 +7,7 @@ const tabStatusBox = document.getElementById('tabStatusBox');
 const capturedTodayEl = document.getElementById('capturedToday');
 const lastOrderSummaryEl = document.getElementById('lastOrderSummary');
 const scanTabBtn = document.getElementById('scanTabBtn');
+const syncMenuBtn = document.getElementById('syncMenuBtn');
 const testSwiggyBtn = document.getElementById('testSwiggyBtn');
 const testZomatoBtn = document.getElementById('testZomatoBtn');
 const openHubBtn = document.getElementById('openHubBtn');
@@ -92,6 +93,45 @@ scanTabBtn.addEventListener('click', () => {
           ? `Found ${res.detectedCount} active order(s) on ${res.platform}. Synced new ones!`
           : `No active order cards detected yet on ${res.platform || 'this page'}.`,
         'success'
+      );
+    });
+  });
+});
+
+syncMenuBtn.addEventListener('click', () => {
+  syncMenuBtn.disabled = true;
+  setFeedback('Reading Menu prices from active Zomato/Swiggy tab...');
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    const tab = tabs && tabs[0];
+    if (!tab || !tab.id) {
+      syncMenuBtn.disabled = false;
+      setFeedback('No active Chrome tab found.', 'error');
+      return;
+    }
+    chrome.tabs.sendMessage(tab.id, { type: 'SCAN_ZOMATO_MENU' }, async (scanRes) => {
+      if (chrome.runtime.lastError || !scanRes?.ok) {
+        syncMenuBtn.disabled = false;
+        setFeedback('Open Zomato Partner → Menu tab first (and refresh once after loading extension).', 'error');
+        return;
+      }
+      if (!scanRes.menuItems || scanRes.menuItems.length === 0) {
+        syncMenuBtn.disabled = false;
+        setFeedback('No dish prices found yet — click "Menu" in Zomato left sidebar, scroll through categories, and try again.', 'error');
+        return;
+      }
+      const syncRes = await sendBgMessage({
+        type: 'SYNC_MENU_PRICES',
+        platform: scanRes.platform || 'zomato',
+        menuItems: scanRes.menuItems
+      });
+      syncMenuBtn.disabled = false;
+      if (!syncRes?.ok) {
+        setFeedback(syncRes?.error || 'Could not save synced prices.', 'error');
+        return;
+      }
+      setFeedback(
+        `Synced ${syncRes.matchedCount} of ${syncRes.totalFound} ${scanRes.platform || 'Zomato'} dish prices to POS!`,
+        syncRes.matchedCount > 0 ? 'success' : 'error'
       );
     });
   });

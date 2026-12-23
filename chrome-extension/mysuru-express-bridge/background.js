@@ -190,6 +190,126 @@ async function syncOrdersToFirebase(incomingOrders, { allowDuplicateTest = false
   return { ok: true, synced, stats: nextStats };
 }
 
+function normalizeDishMatchKey(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/\bpieces?\b/g, 'pc')
+    .replace(/\bpcs?\b/g, 'pc')
+    .replace(/\bidly\b/g, 'idli')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+async function fetchOutletDishes(rtdbBaseUrl, outletId) {
+  const pathSegment = outletId === 'court-diyanvi'
+    ? 'menuOverrides/regular'
+    : `menuOverrides/outlets/${encodeURIComponent(outletId)}`;
+  const url = `${rtdbBaseUrl}/${pathSegment}.json`;
+  const resp = await fetch(url, { cache: 'no-store' });
+  if (!resp.ok) {
+    throw new Error(`Could not load outlet menu (HTTP ${resp.status})`);
+  }
+  const bucket = (await resp.json()) || {};
+  const added = bucket.addedItems && typeof bucket.addedItems === 'object' ? bucket.addedItems : {};
+  const edited = bucket.editedItems && typeof bucket.editedItems === 'object' ? bucket.editedItems : {};
+  const deleted = bucket.deletedIds && typeof bucket.deletedIds === 'object' ? bucket.deletedIds : {};
+
+  const dishMap = new Map();
+  Object.entries(added).forEach(([id, item]) => {
+    if (!deleted[id] && item && item.name) {
+      dishMap.set(id, { id, ...item });
+    }
+  });
+  Object.entries(edited).forEach(([id, patch]) => {
+    if (deleted[id] || !patch) return;
+    const prev = dishMap.get(id) || { id };
+    const next = { ...prev, ...patch };
+    if (next.name) dishMap.set(id, next);
+  });
+  return Array.from(dishMap.values());
+}
+
+async function syncMenuPricesToFirebase(menuItems = [], platform = 'zomato') {
+  const { settings } = await getState();
+  const outletId = String(settings.outletId || 'mysuru-express').trim() || 'mysuru-express';
+  const rtdbBaseUrl = String(settings.rtdbBaseUrl || DEFAULT_SETTINGS.rtdbBaseUrl).replace(/\/+$/, '');
+  const normPlat = normalizePlatform(platform);
+  const priceField = normPlat === 'zomato' ? 'zomatoPrice' : 'swiggyPrice';
+
+  const cleanInputs = (menuItems || [])
+    .map(m => ({ name: String(m?.name || '').trim(), price: Math.round(Number(m?.price) || 0) }))
+    .filter(m => m.name && m.price > 0);
+  if (cleanInputs.length === 0) {
+    return { ok: true, matchedCount: 0, totalFound: 0, unmatchedNames: [] };
+  }
+
+  const [outletDishes, existingPriceResp] = await Promise.all([
+    fetchOutletDishes(rtdbBaseUrl, outletId),
+    fetch(`${rtdbBaseUrl}/menuOverrides/deliveryPrices/${encodeURIComponent(outletId)}.json`, { cache: 'no-store' })
+  ]);
+  const existingMap = existingPriceResp.ok ? ((await existingPriceResp.json()) || {}) : {};
+  const nextMap = existingMap && typeof existingMap === 'object' ? { ...existingMap } : {};
+
+  const exactIndex = new Map();
+  const noParenIndex = new Map();
+  outletDishes.forEach((dish) => {
+    const k = normalizeDishMatchKey(dish.name);
+    if (k && !exactIndex.has(k)) exactIndex.set(k, dish);
+    const bare = normalizeDishMatchKey(String(dish.name || '').replace(/\([^)]*\)/g, ''));
+    if (bare && !noParenIndex.has(bare)) noParenIndex.set(bare, dish);
+  });
+
+  let matchedCount = 0;
+  const unmatchedNames = [];
+  cleanInputs.forEach((src) => {
+    const k = normalizeDishMatchKey(src.name);
+    const bare = normalizeDishMatchKey(src.name.replace(/\([^)]*\)/g, ''));
+    let targetDish = exactIndex.get(k);
+    if (!targetDish && bare) {
+      targetDish = noParenIndex.get(bare);
+    }
+    if (!targetDish && k) {
+      targetDish = outletDishes.find((d) => {
+        const dk = normalizeDishMatchKey(d.name);
+        return dk && (dk === k || (dk.length >= 6 && k.length >= 6 && (dk.includes(k) || k.includes(dk))));
+      });
+    }
+    if (!targetDish?.id) {
+      unmatchedNames.push(src.name);
+      return;
+    }
+    const prevEntry = nextMap[targetDish.id] && typeof nextMap[targetDish.id] === 'object'
+      ? { ...nextMap[targetDish.id] }
+      : {};
+    nextMap[targetDish.id] = {
+      ...prevEntry,
+      [priceField]: src.price
+    };
+    matchedCount += 1;
+  });
+
+  if (matchedCount > 0) {
+    const putResp = await fetch(
+      `${rtdbBaseUrl}/menuOverrides/deliveryPrices/${encodeURIComponent(outletId)}.json`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nextMap)
+      }
+    );
+    if (!putResp.ok) {
+      throw new Error(`Firebase price save failed (HTTP ${putResp.status})`);
+    }
+  }
+
+  return {
+    ok: true,
+    matchedCount,
+    totalFound: cleanInputs.length,
+    unmatchedNames: unmatchedNames.slice(0, 10)
+  };
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || typeof msg !== 'object') return false;
 
@@ -228,6 +348,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         });
         sendResponse({ ok: false, error: err?.message || 'Failed to sync captured orders' });
       });
+    return true;
+  }
+
+  if (msg.type === 'SYNC_MENU_PRICES') {
+    syncMenuPricesToFirebase(msg.menuItems || [], msg.platform || 'zomato')
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err?.message || 'Could not sync menu prices' }));
     return true;
   }
 

@@ -10,6 +10,7 @@
   const ACTIVE_STATUS_RE = /(new|incoming|pending|created|placed|unconfirmed|accept|preparing|confirmed|cooking)/i;
 
   const localSeenHashes = new Set();
+  const capturedMenuCatalog = new Map();
   let lastDomScanAt = 0;
 
   function detectPlatform() {
@@ -293,6 +294,111 @@
     }
   }
 
+  function extractMenuCatalogFromJson(root, targetMap = capturedMenuCatalog) {
+    const queue = [{ node: root, depth: 0 }];
+    const visited = new Set();
+    let added = 0;
+
+    while (queue.length > 0 && added < 1000) {
+      const { node, depth } = queue.shift();
+      if (!node || typeof node !== 'object' || depth > 8) continue;
+      if (visited.has(node)) continue;
+      visited.add(node);
+
+      if (Array.isArray(node)) {
+        for (let i = 0; i < node.length; i += 1) {
+          queue.push({ node: node[i], depth: depth + 1 });
+        }
+        continue;
+      }
+
+      // Skip order objects so order extraction & menu catalog extraction don't collide
+      if (isLikelyOrderObject(node)) continue;
+
+      const rawName = String(
+        node.dish_name || node.dishName || node.item_name || node.itemName || node.product_name || node.name || ''
+      ).trim();
+      const rawPrice = toNumber(
+        node.zomato_price ?? node.zomatoPrice ?? node.display_price ?? node.displayPrice ?? node.base_price ?? node.basePrice ?? node.default_price ?? node.defaultPrice ?? node.price,
+        0
+      );
+      if (
+        rawName &&
+        rawName.length >= 2 &&
+        rawName.length <= 90 &&
+        rawPrice > 0 &&
+        rawPrice < 10000 &&
+        !node.restaurant_id &&
+        !node.category_id &&
+        !node.categories
+      ) {
+        const key = rawName.toLowerCase();
+        if (!targetMap.has(key)) {
+          targetMap.set(key, { name: rawName, price: Math.round(rawPrice) });
+          added += 1;
+        }
+      }
+
+      const values = Object.values(node);
+      for (let i = 0; i < values.length; i += 1) {
+        if (values[i] && typeof values[i] === 'object') {
+          queue.push({ node: values[i], depth: depth + 1 });
+        }
+      }
+    }
+    return added;
+  }
+
+  function extractMenuCatalogFromDom() {
+    const map = new Map();
+    if (/orderHistory/i.test(window.location?.pathname || '')) {
+      return [];
+    }
+    const candidates = document.querySelectorAll('div, li, tr, section, article');
+    candidates.forEach((el) => {
+      const text = (el.innerText || '').trim();
+      if (!text || text.length < 4 || text.length > 260) return;
+      if (/(?:ID\s*:|Total\s*Bill|Subtotal|Taxes|In\s*Stock|Out\s*of\s*Stock)/i.test(text) && text.length > 180) return;
+
+      const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+      if (lines.length < 2 || lines.length > 6) return;
+
+      // Look for a dish name line (not purely numeric/price/status) paired with a price line
+      let dishName = '';
+      let dishPrice = 0;
+      for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i];
+        const sameLine = line.match(/^([A-Za-z][A-Za-z0-9\s()\/&+\-,.]{1,75}?)\s+(?:₹|Rs\.?)\s*(\d+(?:\.\d+)?)$/);
+        if (sameLine) {
+          dishName = sameLine[1].trim();
+          dishPrice = Math.round(toNumber(sameLine[2], 0));
+          break;
+        }
+        const priceOnly = line.match(/^(?:₹|Rs\.?)\s*(\d+(?:\.\d+)?)$/);
+        if (priceOnly && !dishPrice) {
+          dishPrice = Math.round(toNumber(priceOnly[1], 0));
+          continue;
+        }
+        if (
+          !dishName &&
+          /[A-Za-z]{2,}/.test(line) &&
+          !/^(?:veg|non-veg|egg|recommended|bestseller|add|edit|in stock|out of stock|menu|orders|all items)$/i.test(line) &&
+          !/^\d+\s*items?$/i.test(line)
+        ) {
+          dishName = line;
+        }
+      }
+
+      if (dishName && dishPrice > 0 && dishPrice < 10000) {
+        const key = dishName.toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, { name: dishName, price: dishPrice });
+        }
+      }
+    });
+    return Array.from(map.values());
+  }
+
   window.addEventListener('message', (event) => {
     if (event.source !== window || !event.data || event.data.source !== 'mfc-delivery-page-hook') {
       return;
@@ -301,6 +407,7 @@
     if (!platform) return;
     const extracted = extractOrdersFromJson(event.data.payload, platform);
     dispatchCapturedOrders(extracted);
+    extractMenuCatalogFromJson(event.data.payload);
   });
 
   function scheduleDomScan(force = false) {
@@ -334,6 +441,21 @@
         platform,
         detectedCount: found.length,
         orders: found
+      });
+      return true;
+    }
+    if (msg.type === 'SCAN_ZOMATO_MENU') {
+      const platform = detectPlatform();
+      const merged = new Map(capturedMenuCatalog);
+      extractMenuCatalogFromDom().forEach((entry) => {
+        const key = entry.name.toLowerCase();
+        if (!merged.has(key)) merged.set(key, entry);
+      });
+      const menuItems = Array.from(merged.values());
+      sendResponse({
+        ok: true,
+        platform,
+        menuItems
       });
       return true;
     }
