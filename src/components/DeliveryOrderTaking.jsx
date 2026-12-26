@@ -53,6 +53,7 @@ import {
   listWindowsThermalPrinters
 } from '../services/thermalPrinterService';
 import ReceiptModal from './ReceiptModal';
+import StaffAuthModal from './StaffAuthModal';
 import PlatformLogo from './PlatformLogo';
 import CategoryIcon from './CategoryIcon';
 import MenuDishCard from './MenuDishCard';
@@ -69,10 +70,12 @@ import {
 import {
   Search, X, Bluetooth, CheckCircle2, AlertCircle, Loader2, Trash2, Printer,
   Minus, Plus, Usb, RefreshCw, Bike, IndianRupee, ReceiptText, Check, Sparkles,
-  Clock, ArrowLeft, ArrowRight, PackageCheck, Flame, BellRing, User, LayoutGrid, Columns3
+  Clock, ArrowLeft, ArrowRight, PackageCheck, Flame, BellRing, User, LayoutGrid, Columns3,
+  Lock, Unlock
 } from 'lucide-react';
 
 const DELIVERY_VIEW_MODE_KEY = 'coc_delivery_menu_view_v1';
+const PRINTER_IP_PIN = '1996';
 
 const POS_GRID_CLASS = {
   grid: 'grid-mode',
@@ -168,6 +171,8 @@ export default function DeliveryOrderTaking({
   const [winPrinters, setWinPrinters] = useState([]);
   const [loadingWinPrinters, setLoadingWinPrinters] = useState(false);
   const [winPrinterError, setWinPrinterError] = useState('');
+  const [isIpSettingsUnlocked, setIsIpSettingsUnlocked] = useState(false);
+  const [showIpAuthModal, setShowIpAuthModal] = useState(false);
   const isWinApp = isWindowsDesktopApp();
 
   const seenOrderIdsRef = useRef(new Set(getLocalDeliveryOrders(currentRestaurantId).map(o => o.id)));
@@ -501,6 +506,7 @@ export default function DeliveryOrderTaking({
   };
 
   const handleOpenPrinterModal = async () => {
+    setIsIpSettingsUnlocked(false);
     setShowDeliveryPrinterModal(true);
     setLanStatusMsg('');
     if (isWinApp) {
@@ -517,7 +523,16 @@ export default function DeliveryOrderTaking({
     }
   };
 
+  const handleCloseDeliveryPrinterModal = () => {
+    setShowDeliveryPrinterModal(false);
+    setIsIpSettingsUnlocked(false);
+  };
+
   const handleUseCounterPrinter = () => {
+    if (!isIpSettingsUnlocked) {
+      setShowIpAuthModal(true);
+      return;
+    }
     setSavedEpsonLanIp(restaurant.id, '', 'delivery');
     setSavedWindowsPrinter(restaurant.id, '', 'delivery');
     setSavedWinPrinterPref({ outletId: restaurant.id, name: '' });
@@ -533,15 +548,23 @@ export default function DeliveryOrderTaking({
   };
 
   const handleSelectWinPrinter = (printerName) => {
+    if (!isIpSettingsUnlocked) {
+      setShowIpAuthModal(true);
+      return;
+    }
     setSavedEpsonLanIp(restaurant.id, '', 'delivery');
     setLanIpInput('');
     setSavedWindowsPrinter(restaurant.id, printerName, 'delivery');
     setSavedWinPrinterPref({ outletId: restaurant.id, name: printerName });
     setSavedDeliveryLanIp(printerName ? '' : (counterLanIp || ''));
-    setShowDeliveryPrinterModal(false);
+    handleCloseDeliveryPrinterModal();
   };
 
   const handleScanDeliveryLan = async () => {
+    if (!isIpSettingsUnlocked) {
+      setShowIpAuthModal(true);
+      return;
+    }
     setLanScanning(true);
     setLanStatusMsg('');
     try {
@@ -560,6 +583,10 @@ export default function DeliveryOrderTaking({
   };
 
   const handleSaveDeliveryLanIp = async (ipOverride = null) => {
+    if (!isIpSettingsUnlocked) {
+      setShowIpAuthModal(true);
+      return;
+    }
     const rawVal = String(ipOverride !== null ? ipOverride : lanIpInput).trim();
     if (!rawVal) {
       setSavedEpsonLanIp(restaurant.id, '', 'delivery');
@@ -1794,7 +1821,7 @@ export default function DeliveryOrderTaking({
       {showDeliveryPrinterModal && (
         <div
           className="receipt-modal-backdrop"
-          onClick={() => setShowDeliveryPrinterModal(false)}
+          onClick={handleCloseDeliveryPrinterModal}
           id="delivery-win-printer-modal-backdrop"
         >
           <div className="receipt-modal-card pos-payment-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '470px' }}>
@@ -1810,7 +1837,7 @@ export default function DeliveryOrderTaking({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowDeliveryPrinterModal(false)}
+                  onClick={handleCloseDeliveryPrinterModal}
                   aria-label="Close printer settings"
                   style={{ background: '#F5EFE6', color: '#44403C', border: '1px solid #E5DCCB', borderRadius: '8px', padding: '0.35rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                 >
@@ -1893,19 +1920,33 @@ export default function DeliveryOrderTaking({
                   <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>
                     LAN Printer IP (Port 9100)
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleScanDeliveryLan}
-                    disabled={lanScanning}
-                    className="reports-action-btn rawbt"
-                    style={{ padding: '0.32rem 0.65rem', fontSize: '0.74rem' }}
-                  >
-                    {lanScanning ? <Loader2 size={12} className="spin-slow" /> : <RefreshCw size={12} />}
-                    <span>{lanScanning ? 'Scanning...' : 'Scan LAN'}</span>
-                  </button>
+                  {isIpSettingsUnlocked ? (
+                    <button
+                      type="button"
+                      onClick={handleScanDeliveryLan}
+                      disabled={lanScanning}
+                      className="reports-action-btn rawbt"
+                      style={{ padding: '0.32rem 0.65rem', fontSize: '0.74rem' }}
+                      id="delivery-scan-lan-btn"
+                    >
+                      {lanScanning ? <Loader2 size={12} className="spin-slow" /> : <RefreshCw size={12} />}
+                      <span>{lanScanning ? 'Scanning...' : 'Scan LAN'}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowIpAuthModal(true)}
+                      className="reports-action-btn secondary"
+                      style={{ padding: '0.32rem 0.65rem', fontSize: '0.74rem' }}
+                      id="delivery-unlock-ip-btn"
+                    >
+                      <Lock size={12} />
+                      <span>Unlock IP (PIN)</span>
+                    </button>
+                  )}
                 </div>
 
-                {scannedIps.length > 0 && (
+                {isIpSettingsUnlocked && scannedIps.length > 0 && (
                   <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
                     {scannedIps.map((ip) => {
                       const isCounterIp = counterLanIp && ip === counterLanIp;
@@ -1928,30 +1969,65 @@ export default function DeliveryOrderTaking({
                   <input
                     type="text"
                     className="pos-note-input"
-                    style={{ flex: 1, margin: 0, background: '#FFF' }}
+                    style={{
+                      flex: 1,
+                      margin: 0,
+                      background: isIpSettingsUnlocked ? '#FFF' : '#F3EFE9',
+                      color: isIpSettingsUnlocked ? '#1C1917' : '#78716C'
+                    }}
                     placeholder={counterLanIp ? `Default: ${counterLanIp} (Counter)` : 'LAN Printer IP (e.g. 192.168.1.51)'}
-                    value={lanIpInput}
+                    value={isIpSettingsUnlocked ? lanIpInput : (effectiveDeliveryLanIp || 'Locked — Enter PIN to set IP')}
+                    readOnly={!isIpSettingsUnlocked}
+                    disabled={!isIpSettingsUnlocked}
                     onChange={(e) => setLanIpInput(e.target.value)}
                     id="delivery-lan-ip-input"
                   />
-                  <button
-                    type="button"
-                    onClick={() => handleSaveDeliveryLanIp()}
-                    disabled={lanTesting}
-                    className="reports-action-btn bluetooth"
-                  >
-                    <span>Save IP</span>
-                  </button>
-                  {savedDedicatedLanIp && (
-                    <button
-                      type="button"
-                      onClick={() => handleSaveDeliveryLanIp('')}
-                      className="reports-action-btn secondary"
+                  {isIpSettingsUnlocked ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleSaveDeliveryLanIp()}
+                        disabled={lanTesting}
+                        className="reports-action-btn bluetooth"
+                        id="delivery-save-lan-ip-btn"
+                      >
+                        <span>Save IP</span>
+                      </button>
+                      {savedDedicatedLanIp && (
+                        <button
+                          type="button"
+                          onClick={() => handleSaveDeliveryLanIp('')}
+                          className="reports-action-btn secondary"
+                          id="delivery-reset-lan-ip-btn"
+                        >
+                          <span>Reset</span>
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.25rem',
+                        fontSize: '0.73rem',
+                        fontWeight: 600,
+                        color: '#78716C',
+                        padding: '0 0.35rem'
+                      }}
                     >
-                      <span>Reset</span>
-                    </button>
+                      <Lock size={12} />
+                      <span>Locked</span>
+                    </span>
                   )}
                 </div>
+
+                {isIpSettingsUnlocked && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.73rem', fontWeight: 600, color: '#15803D' }}>
+                    <Unlock size={12} />
+                    <span>IP editing unlocked for this session</span>
+                  </div>
+                )}
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
                   <span style={{ fontSize: '0.75rem', opacity: 0.85 }}>
@@ -2080,6 +2156,21 @@ export default function DeliveryOrderTaking({
           onClose={() => setReceiptPreviewOrder(null)}
         />
       )}
+
+      {/* Printer IP Settings PIN Modal */}
+      <StaffAuthModal
+        isOpen={showIpAuthModal}
+        expectedPin={PRINTER_IP_PIN}
+        title="Printer IP Settings Lock"
+        subtitle="Enter PIN to scan or change the LAN Printer IP"
+        cancelLabel="Cancel"
+        submitLabel="Unlock IP Settings"
+        onSuccess={() => {
+          setShowIpAuthModal(false);
+          setIsIpSettingsUnlocked(true);
+        }}
+        onCancel={() => setShowIpAuthModal(false)}
+      />
     </div>
   );
 }
