@@ -8640,6 +8640,8 @@ select {
   background: transparent;
   padding: 0;
   border: none;
+  min-width: 0;
+  flex: 1;
 }
 
 .pp-store-head {
@@ -8798,6 +8800,7 @@ select {
 .pp-tab-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.35rem;
   height: 36px;
   padding: 0 0.75rem;
@@ -8809,6 +8812,7 @@ select {
   border: 1px solid transparent;
   transition: all 0.15s ease;
   box-sizing: border-box;
+  white-space: nowrap;
 }
 
 .pp-tab-count {
@@ -9218,5 +9222,62 @@ select {
 @media (max-width: 960px) {
   .pp-store-strip {
     grid-template-columns: 1fr;
+    gap: 0.6rem;
+  }
+
+  .pp-controls-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.6rem;
+    padding: 0.65rem;
+  }
+
+  .pp-controls-right {
+    width: 100%;
+    flex: 0 0 auto;
+    justify-content: stretch;
+  }
+
+  .pp-search-box.search-box {
+    max-width: none;
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+@media (max-width: 760px) {
+  .pp-lifecycle-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    gap: 0.4rem;
+  }
+
+  .pp-tab-btn {
+    width: 100%;
+    justify-content: space-between;
+    padding: 0 0.55rem;
+    height: 34px;
+    font-size: 0.72rem;
+    gap: 0.25rem;
+  }
+
+  .pp-tab-btn span:not(.pp-tab-count) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pp-store-card {
+    padding: 0.68rem 0.8rem;
+  }
+
+  .pp-grid-empty {
+    padding: 1.65rem 1rem;
+  }
+}
+
+@media (max-width: 400px) {
+  .pp-lifecycle-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
