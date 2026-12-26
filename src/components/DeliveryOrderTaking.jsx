@@ -10,7 +10,6 @@ import {
   getLocalDeliveryOrders,
   getLocalDeliveryPriceMap,
   placeLocalDeliveryOrder,
-  seedSampleDeliveryOrders,
   setDishDeliveryPrice,
   applyBulkDeliveryMarkup,
   saveLocalDeliveryPriceMap,
@@ -1194,7 +1193,7 @@ export default function DeliveryOrderTaking({
                 <div className="petpooja-col-body">
                   {pipelineColumns.newOrders.length + pipelineColumns.preparing.length === 0 ? (
                     <div className="petpooja-col-empty">
-                      No pending orders. Click <strong>Punch Order</strong> or <strong>Demo Orders</strong> above.
+                      No pending orders. New Swiggy &amp; Zomato orders appear here automatically, or click <strong>Punch Swiggy / Zomato</strong> above.
                     </div>
                   ) : (
                     [...pipelineColumns.newOrders, ...pipelineColumns.preparing].map(renderPetpoojaCard)
@@ -1245,7 +1244,7 @@ export default function DeliveryOrderTaking({
                   : `No orders in "${activeStatusTab.toUpperCase()}"`}
               </h3>
               <p>
-                Click <strong>Punch Swiggy</strong> / <strong>Punch Zomato</strong> when a tablet order rings, or click <strong>Demo Orders</strong> to preview the Petpooja card workflow.
+                New Swiggy &amp; Zomato orders appear here automatically and print to your Counter printer, or tap below to punch one manually.
               </p>
               <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap', justifyContent: 'center' }}>
                 <button
@@ -1265,15 +1264,6 @@ export default function DeliveryOrderTaking({
                 >
                   <Plus size={15} />
                   <span>Punch Zomato Order</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => seedSampleDeliveryOrders(restaurant.id)}
-                  className="reports-action-btn secondary"
-                  style={{ padding: '0.5rem 0.9rem' }}
-                >
-                  <Sparkles size={14} />
-                  <span>Load Demo Orders</span>
                 </button>
               </div>
             </div>
@@ -2111,7 +2101,7 @@ export default function DeliveryOrderTaking({
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1rem' }}>Online Order Settings</h3>
                   <span style={{ fontSize: '0.75rem', opacity: 0.85 }}>
-                    Prices, Auto-Print, Language &amp; Demo Controls
+                    Prices, Auto-Print &amp; Language Controls
                   </span>
                 </div>
                 <button
@@ -2166,24 +2156,7 @@ export default function DeliveryOrderTaking({
                 <strong>{autoPrintEnabled ? 'ON' : 'OFF'}</strong>
               </button>
 
-              {!hasSampleOrders ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    seedSampleDeliveryOrders(restaurant.id);
-                    setShowHubSettingsModal(false);
-                  }}
-                  className="reports-action-btn secondary"
-                  style={{ justifyContent: 'space-between', width: '100%', padding: '0.65rem 0.85rem' }}
-                  id="pp-load-demo-btn"
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-                    <Sparkles size={14} />
-                    <span>Load Demo Orders (Preview)</span>
-                  </span>
-                  <span>3 cards</span>
-                </button>
-              ) : (
+              {hasSampleOrders && (
                 <button
                   type="button"
                   onClick={() => {
