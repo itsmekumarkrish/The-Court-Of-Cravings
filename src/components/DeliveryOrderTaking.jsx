@@ -17,7 +17,6 @@ import {
   deleteLocalDeliveryOrder,
   updateLocalDeliveryOrderStatus,
   clearCompletedDeliveryOrders,
-  clearLocalDeliveryOrders,
   computeTodayDeliveryStats,
   subscribeToLocalDelivery,
   readStoredDeliveryAutoPrint,
@@ -70,7 +69,7 @@ import {
 import {
   Search, X, Bluetooth, CheckCircle2, AlertCircle, Loader2, Trash2, Printer,
   Minus, Plus, Usb, RefreshCw, Bike, IndianRupee, ReceiptText, Check, Sparkles,
-  Clock, ArrowLeft, ArrowRight, PackageCheck, Flame, BellRing, User, LayoutGrid, Columns3, Settings
+  Clock, ArrowLeft, ArrowRight, PackageCheck, Flame, BellRing, User, LayoutGrid, Columns3
 } from 'lucide-react';
 
 const DELIVERY_VIEW_MODE_KEY = 'coc_delivery_menu_view_v1';
@@ -142,9 +141,8 @@ export default function DeliveryOrderTaking({
   const [receiptPreviewOrder, setReceiptPreviewOrder] = useState(null);
   const [boardToast, setBoardToast] = useState('');
 
-  // Price Editor & Hub Settings Modals
+  // Price Editor Modal
   const [isPriceModalOpen, setIsPriceModalOpen] = useState(false);
-  const [showHubSettingsModal, setShowHubSettingsModal] = useState(false);
   const [priceSearch, setPriceSearch] = useState('');
   const [bulkPercent, setBulkPercent] = useState('20');
   const [bulkTarget, setBulkTarget] = useState('both');
@@ -387,10 +385,6 @@ export default function DeliveryOrderTaking({
   // Today's local Swiggy vs Zomato summary
   const todayStats = useMemo(() => {
     return computeTodayDeliveryStats(deliveryOrders);
-  }, [deliveryOrders]);
-
-  const hasSampleOrders = useMemo(() => {
-    return deliveryOrders.some(o => o.isSampleDemo);
   }, [deliveryOrders]);
 
   const filteredBoardOrders = useMemo(() => {
@@ -1076,16 +1070,6 @@ export default function DeliveryOrderTaking({
                 >
                   <Printer size={13} />
                   <span>{hasAnyDeliveryPrinter ? deliveryPrinterButtonLabel : 'Printer'}</span>
-                </button>
-                <button
-                  type="button"
-                  className="pp-summary-btn settings"
-                  onClick={() => setShowHubSettingsModal(true)}
-                  title="Menu Prices, Language & Auto-Print Settings"
-                  aria-label="Order Hub Settings"
-                  id="delivery-settings-btn"
-                >
-                  <Settings size={14} />
                 </button>
               </div>
             </div>
@@ -2084,97 +2068,6 @@ export default function DeliveryOrderTaking({
                   </button>
                 </div>
               </details>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showHubSettingsModal && (
-        <div
-          className="receipt-modal-backdrop"
-          onClick={() => setShowHubSettingsModal(false)}
-          id="delivery-settings-modal-backdrop"
-        >
-          <div className="receipt-modal-card pos-payment-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '410px' }}>
-            <div className="receipt-modal-head" style={{ textAlign: 'left', padding: '1rem 1.25rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1rem' }}>Online Order Settings</h3>
-                  <span style={{ fontSize: '0.75rem', opacity: 0.85 }}>
-                    Prices, Auto-Print &amp; Language Controls
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowHubSettingsModal(false)}
-                  aria-label="Close online order settings"
-                  style={{ background: '#F5EFE6', color: '#44403C', border: '1px solid #E5DCCB', borderRadius: '8px', padding: '0.35rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-            </div>
-
-            <div className="pos-modal-body" style={{ padding: '1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-              {supportsKannada && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                  <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>Menu Language</span>
-                  <MenuLanguageToggle idPrefix="delivery-modal" />
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowHubSettingsModal(false);
-                  setIsPriceModalOpen(true);
-                }}
-                className="reports-action-btn secondary"
-                style={{ justifyContent: 'space-between', width: '100%', padding: '0.65rem 0.85rem' }}
-                id="delivery-edit-prices-btn"
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-                  <IndianRupee size={14} />
-                  <span>Manage Swiggy &amp; Zomato Prices</span>
-                </span>
-                <strong>{customPriceCount} set</strong>
-              </button>
-
-              <button
-                type="button"
-                role="switch"
-                aria-checked={autoPrintEnabled}
-                onClick={handleToggleAutoPrint}
-                className={`reports-action-btn ${autoPrintEnabled ? 'rawbt' : 'secondary'}`}
-                style={{ justifyContent: 'space-between', width: '100%', padding: '0.65rem 0.85rem' }}
-                id="delivery-autoprint-toggle-btn"
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-                  <Printer size={14} />
-                  <span>Auto-Print KOT on Punch / Accept</span>
-                </span>
-                <strong>{autoPrintEnabled ? 'ON' : 'OFF'}</strong>
-              </button>
-
-              {hasSampleOrders && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (window.confirm('Clear all Swiggy & Zomato orders from this hub?')) {
-                      clearLocalDeliveryOrders(restaurant.id);
-                      setShowHubSettingsModal(false);
-                    }
-                  }}
-                  className="reports-action-btn secondary"
-                  style={{ justifyContent: 'space-between', width: '100%', padding: '0.65rem 0.85rem', color: '#B91C1C' }}
-                  id="pp-clear-demo-btn"
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-                    <Trash2 size={14} />
-                    <span>Clear All Orders</span>
-                  </span>
-                </button>
-              )}
             </div>
           </div>
         </div>
