@@ -1824,12 +1824,12 @@ export default function DeliveryOrderTaking({
           onClick={handleCloseDeliveryPrinterModal}
           id="delivery-win-printer-modal-backdrop"
         >
-          <div className="receipt-modal-card pos-payment-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '470px' }}>
-            <div className="receipt-modal-head" style={{ textAlign: 'left', padding: '1rem 1.25rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div className="receipt-modal-card pos-payment-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '450px' }}>
+            <div className="pp-printer-modal-head">
+              <div className="pp-printer-modal-head-row">
                 <div>
-                  <h3 style={{ margin: 0, fontSize: '1rem' }}>Swiggy &amp; Zomato Printer</h3>
-                  <span style={{ fontSize: '0.75rem', opacity: 0.85 }}>
+                  <h3 className="pp-printer-modal-title">Swiggy &amp; Zomato Printer</h3>
+                  <span className="pp-printer-modal-sub">
                     {isUsingCounterFallback
                       ? `Using Same Counter Printer (${counterLanIp || counterPrinterName || 'Auto-Detect'}) • ${paperWidth}`
                       : `Custom Override (${effectiveDeliveryLanIp || savedDeliveryWinPrinter}) • ${paperWidth}`}
@@ -1839,28 +1839,16 @@ export default function DeliveryOrderTaking({
                   type="button"
                   onClick={handleCloseDeliveryPrinterModal}
                   aria-label="Close printer settings"
-                  style={{ background: '#F5EFE6', color: '#44403C', border: '1px solid #E5DCCB', borderRadius: '8px', padding: '0.35rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                  className="pp-printer-close-btn"
                 >
                   <X size={16} />
                 </button>
               </div>
             </div>
 
-            <div className="pos-modal-body" style={{ padding: '1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.65rem', maxHeight: '78vh', overflowY: 'auto' }}>
-              <div
-                style={{
-                  background: '#ECFDF5',
-                  border: '1px solid #A7F3D0',
-                  borderRadius: '10px',
-                  padding: '0.65rem 0.8rem',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  flexWrap: 'wrap'
-                }}
-              >
-                <div style={{ fontSize: '0.76rem', color: '#065F46', lineHeight: 1.35 }}>
+            <div className="pp-printer-modal-body">
+              <div className="pp-printer-status-card">
+                <div className="pp-printer-status-text">
                   <strong>{isUsingCounterFallback ? 'Same Counter Printer Active' : 'Switch Back to Counter Printer'}</strong>
                   <div>
                     {counterLanIp
@@ -1874,24 +1862,24 @@ export default function DeliveryOrderTaking({
                   <button
                     type="button"
                     onClick={handleUseCounterPrinter}
-                    className="reports-action-btn rawbt"
-                    style={{ padding: '0.35rem 0.7rem', fontSize: '0.74rem' }}
+                    className="pp-printer-chip-btn active"
                   >
                     <span>Use Counter Printer</span>
                   </button>
                 ) : (
-                  <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#047857' }}>✓ Active</span>
+                  <span className="pp-printer-active-pill">✓ Active</span>
                 )}
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.76rem', fontWeight: 600 }}>Roll &amp; Logo Format:</span>
-                <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+              <div className="pp-printer-section">
+                <div className="pp-printer-section-head">
+                  <span className="pp-printer-section-title">Roll &amp; Logo Format</span>
+                </div>
+                <div className="pp-printer-chip-row">
                   <button
                     type="button"
                     onClick={handleTogglePaperWidth}
-                    className="reports-action-btn secondary"
-                    style={{ padding: '0.3rem 0.6rem', fontSize: '0.74rem' }}
+                    className="pp-printer-chip-btn"
                     id="delivery-paper-width-btn"
                   >
                     <span>Roll: {paperWidth}</span>
@@ -1899,25 +1887,23 @@ export default function DeliveryOrderTaking({
                   <button
                     type="button"
                     onClick={() => handleChangeLanRasterMode('gs-l')}
-                    className={`reports-action-btn ${lanRasterMode === 'gs-l' ? 'rawbt' : 'secondary'}`}
-                    style={{ padding: '0.3rem 0.6rem', fontSize: '0.74rem' }}
+                    className={`pp-printer-chip-btn ${lanRasterMode === 'gs-l' ? 'active' : ''}`}
                   >
                     <span>EPSON (TM)</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleChangeLanRasterMode('gs-v-0')}
-                    className={`reports-action-btn ${lanRasterMode === 'gs-v-0' ? 'rawbt' : 'secondary'}`}
-                    style={{ padding: '0.3rem 0.6rem', fontSize: '0.74rem' }}
+                    className={`pp-printer-chip-btn ${lanRasterMode === 'gs-v-0' ? 'active' : ''}`}
                   >
                     <span>Standard (POS-80)</span>
                   </button>
                 </div>
               </div>
 
-              <div style={{ background: '#FAF6F0', padding: '0.75rem 0.85rem', borderRadius: '10px', border: '1px solid #E5D9C5', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                  <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>
+              <div className="pp-printer-section">
+                <div className="pp-printer-section-head">
+                  <span className="pp-printer-section-title">
                     LAN Printer IP (Port 9100)
                   </span>
                   {isIpSettingsUnlocked ? (
@@ -1925,8 +1911,7 @@ export default function DeliveryOrderTaking({
                       type="button"
                       onClick={handleScanDeliveryLan}
                       disabled={lanScanning}
-                      className="reports-action-btn rawbt"
-                      style={{ padding: '0.32rem 0.65rem', fontSize: '0.74rem' }}
+                      className="pp-printer-chip-btn active"
                       id="delivery-scan-lan-btn"
                     >
                       {lanScanning ? <Loader2 size={12} className="spin-slow" /> : <RefreshCw size={12} />}
@@ -1936,8 +1921,7 @@ export default function DeliveryOrderTaking({
                     <button
                       type="button"
                       onClick={() => setShowIpAuthModal(true)}
-                      className="reports-action-btn secondary"
-                      style={{ padding: '0.32rem 0.65rem', fontSize: '0.74rem' }}
+                      className="pp-printer-chip-btn"
                       id="delivery-unlock-ip-btn"
                     >
                       <Lock size={12} />
@@ -1946,49 +1930,42 @@ export default function DeliveryOrderTaking({
                   )}
                 </div>
 
-                {isIpSettingsUnlocked && scannedIps.length > 0 && (
-                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                    {scannedIps.map((ip) => {
-                      const isCounterIp = counterLanIp && ip === counterLanIp;
-                      return (
-                        <button
-                          key={ip}
-                          type="button"
-                          className={`reports-action-btn ${effectiveDeliveryLanIp === ip ? 'rawbt' : 'secondary'}`}
-                          onClick={() => handleSaveDeliveryLanIp(ip)}
-                          title={isCounterIp ? `Use Counter EPSON (${ip}:9100)` : `Select ${ip}:9100`}
-                        >
-                          <span>{ip}:9100 {isCounterIp ? '(Counter)' : ''}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                {isIpSettingsUnlocked ? (
+                  <>
+                    {scannedIps.length > 0 && (
+                      <div className="pp-printer-chip-row">
+                        {scannedIps.map((ip) => {
+                          const isCounterIp = counterLanIp && ip === counterLanIp;
+                          return (
+                            <button
+                              key={ip}
+                              type="button"
+                              className={`pp-printer-chip-btn ${effectiveDeliveryLanIp === ip ? 'active' : ''}`}
+                              onClick={() => handleSaveDeliveryLanIp(ip)}
+                              title={isCounterIp ? `Use Counter EPSON (${ip}:9100)` : `Select ${ip}:9100`}
+                            >
+                              <span>{ip}:9100 {isCounterIp ? '(Counter)' : ''}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
 
-                <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-                  <input
-                    type="text"
-                    className="pos-note-input"
-                    style={{
-                      flex: 1,
-                      margin: 0,
-                      background: isIpSettingsUnlocked ? '#FFF' : '#F3EFE9',
-                      color: isIpSettingsUnlocked ? '#1C1917' : '#78716C'
-                    }}
-                    placeholder={counterLanIp ? `Default: ${counterLanIp} (Counter)` : 'LAN Printer IP (e.g. 192.168.1.51)'}
-                    value={isIpSettingsUnlocked ? lanIpInput : (effectiveDeliveryLanIp || 'Locked — Enter PIN to set IP')}
-                    readOnly={!isIpSettingsUnlocked}
-                    disabled={!isIpSettingsUnlocked}
-                    onChange={(e) => setLanIpInput(e.target.value)}
-                    id="delivery-lan-ip-input"
-                  />
-                  {isIpSettingsUnlocked ? (
-                    <>
+                    <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                      <input
+                        type="text"
+                        className="pos-note-input"
+                        style={{ flex: 1, margin: 0, background: '#FFF' }}
+                        placeholder={counterLanIp ? `Default: ${counterLanIp} (Counter)` : 'LAN Printer IP (e.g. 192.168.1.51)'}
+                        value={lanIpInput}
+                        onChange={(e) => setLanIpInput(e.target.value)}
+                        id="delivery-lan-ip-input"
+                      />
                       <button
                         type="button"
                         onClick={() => handleSaveDeliveryLanIp()}
                         disabled={lanTesting}
-                        className="reports-action-btn bluetooth"
+                        className="pp-printer-chip-btn primary"
                         id="delivery-save-lan-ip-btn"
                       >
                         <span>Save IP</span>
@@ -1997,55 +1974,48 @@ export default function DeliveryOrderTaking({
                         <button
                           type="button"
                           onClick={() => handleSaveDeliveryLanIp('')}
-                          className="reports-action-btn secondary"
+                          className="pp-printer-chip-btn"
                           id="delivery-reset-lan-ip-btn"
                         >
                           <span>Reset</span>
                         </button>
                       )}
-                    </>
-                  ) : (
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.25rem',
-                        fontSize: '0.73rem',
-                        fontWeight: 600,
-                        color: '#78716C',
-                        padding: '0 0.35rem'
-                      }}
-                    >
-                      <Lock size={12} />
-                      <span>Locked</span>
-                    </span>
-                  )}
-                </div>
+                    </div>
 
-                {isIpSettingsUnlocked && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.73rem', fontWeight: 600, color: '#15803D' }}>
-                    <Unlock size={12} />
-                    <span>IP editing unlocked for this session</span>
+                    <div className="pp-printer-lan-summary">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem', fontSize: '0.73rem', fontWeight: 700, color: '#047857' }}>
+                        <Unlock size={12} />
+                        <span>IP unlocked{effectiveDeliveryLanIp ? ` • ${effectiveDeliveryLanIp}:9100` : ''}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleTestDeliveryPrint}
+                        disabled={lanTesting || (!effectiveDeliveryLanIp && !normalizeLanIpInput(lanIpInput) && !savedDeliveryWinPrinter && !usbReady && !bleReady)}
+                        className="pp-printer-chip-btn test"
+                      >
+                        <Printer size={13} />
+                        <span>Test Print</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="pp-printer-lan-summary">
+                    <span className="pp-printer-lan-value">
+                      {effectiveDeliveryLanIp
+                        ? `Active: ${effectiveDeliveryLanIp}:9100${isUsingCounterFallback ? ' (Counter)' : ''}`
+                        : 'Locked • Unlock PIN to set LAN IP'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleTestDeliveryPrint}
+                      disabled={lanTesting || (!effectiveDeliveryLanIp && !normalizeLanIpInput(lanIpInput) && !savedDeliveryWinPrinter && !usbReady && !bleReady)}
+                      className="pp-printer-chip-btn test"
+                    >
+                      <Printer size={13} />
+                      <span>Test Print</span>
+                    </button>
                   </div>
                 )}
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                  <span style={{ fontSize: '0.75rem', opacity: 0.85 }}>
-                    {effectiveDeliveryLanIp
-                      ? `Active LAN: ${effectiveDeliveryLanIp}:9100${isUsingCounterFallback ? ' (Counter)' : ''}`
-                      : 'No LAN IP saved'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleTestDeliveryPrint}
-                    disabled={lanTesting || (!effectiveDeliveryLanIp && !normalizeLanIpInput(lanIpInput) && !savedDeliveryWinPrinter && !usbReady && !bleReady)}
-                    className="reports-action-btn rawbt"
-                    style={{ padding: '0.35rem 0.7rem', fontSize: '0.75rem' }}
-                  >
-                    <Printer size={13} />
-                    <span>Test Print</span>
-                  </button>
-                </div>
 
                 {lanStatusMsg && (
                   <div className="receipt-status-banner info" style={{ margin: 0 }}>
@@ -2054,10 +2024,8 @@ export default function DeliveryOrderTaking({
                 )}
               </div>
 
-              <details style={{ border: '1px solid rgba(128,128,128,0.22)', borderRadius: '10px', padding: '0.55rem 0.75rem' }} open={isWinApp && !effectiveDeliveryLanIp}>
-                <summary style={{ cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600 }}>
-                  USB Cable or Bluetooth KOT Printer
-                </summary>
+              <details className="pp-printer-details" open={isWinApp && !effectiveDeliveryLanIp}>
+                <summary>USB Cable or Bluetooth KOT Printer</summary>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.55rem' }}>
                   {isWinApp && (
                     <>

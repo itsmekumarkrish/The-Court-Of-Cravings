@@ -1,4 +1,4 @@
-const CACHE_NAME = 'myfoodcart-pwa-v22';
+const CACHE_NAME = 'myfoodcart-pwa-v23';
 const CORE_SHELL = [
   '/',
   '/myfoodcart-app-icon-192.png',

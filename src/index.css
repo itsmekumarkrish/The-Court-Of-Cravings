@@ -9219,6 +9219,208 @@ select {
   color: #78716C;
 }
 
+.pp-printer-modal-head {
+  padding: 1rem 1.2rem;
+  border-bottom: 1px solid #EDE6D9;
+  background: #FAF6F0;
+}
+
+.pp-printer-modal-head-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.pp-printer-modal-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: #1C1917;
+}
+
+.pp-printer-modal-sub {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #78716C;
+}
+
+.pp-printer-close-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: #FFFFFF;
+  color: #44403C;
+  border: 1px solid #E5DCCB;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pp-printer-close-btn:hover {
+  background: #F3ECE0;
+  color: #1C1917;
+}
+
+.pp-printer-modal-body {
+  padding: 1rem 1.2rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  max-height: 78vh;
+  overflow-y: auto;
+}
+
+.pp-printer-status-card {
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  border-radius: 11px;
+  padding: 0.68rem 0.85rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.pp-printer-status-text {
+  font-size: 0.76rem;
+  color: #065F46;
+  line-height: 1.38;
+  min-width: 0;
+  flex: 1;
+}
+
+.pp-printer-active-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.22rem 0.58rem;
+  border-radius: 999px;
+  background: #D1FAE5;
+  color: #047857;
+  font-size: 0.71rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.pp-printer-section {
+  background: #FAF6F0;
+  border: 1px solid #E5DCCB;
+  border-radius: 11px;
+  padding: 0.72rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.52rem;
+}
+
+.pp-printer-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pp-printer-section-title {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #1C1917;
+}
+
+.pp-printer-chip-row {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.pp-printer-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  height: 31px;
+  padding: 0 0.68rem;
+  border-radius: 9px;
+  border: 1px solid #D6CFC5;
+  background: #FFFFFF;
+  color: #44403C;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pp-printer-chip-btn.active {
+  background: #047857;
+  border-color: #047857;
+  color: #FFFFFF;
+}
+
+.pp-printer-chip-btn.primary {
+  background: #1D4ED8;
+  border-color: #1D4ED8;
+  color: #FFFFFF;
+}
+
+.pp-printer-chip-btn.test {
+  background: #059669;
+  border-color: #059669;
+  color: #FFFFFF;
+}
+
+.pp-printer-chip-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.pp-printer-lan-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding-top: 0.15rem;
+}
+
+.pp-printer-lan-value {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #57534E;
+}
+
+.pp-printer-details {
+  border: 1px solid #E5DCCB;
+  background: #FFFFFF;
+  border-radius: 11px;
+  padding: 0.68rem 0.85rem;
+}
+
+.pp-printer-details summary {
+  cursor: pointer;
+  font-size: 0.77rem;
+  font-weight: 700;
+  color: #292524;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pp-printer-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.pp-printer-details summary::after {
+  content: '▾';
+  font-size: 0.75rem;
+  color: #78716C;
+}
+
+.pp-printer-details[open] summary::after {
+  content: '▴';
+}
+
 @media (max-width: 960px) {
   .pp-store-strip {
     grid-template-columns: 1fr;
