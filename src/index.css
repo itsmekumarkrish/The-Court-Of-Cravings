@@ -2472,6 +2472,34 @@ select {
     width: 100%;
   }
 
+  .reports-toolbar-card.statement-toolbar-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding: 0.85rem 1rem;
+  }
+
+  .reports-toolbar-card.statement-toolbar-card .reports-toolbar-left {
+    display: contents;
+  }
+
+  .reports-toolbar-card.statement-toolbar-card .reports-nav-back-pill {
+    order: 1;
+  }
+
+  .reports-toolbar-card.statement-toolbar-card .reports-toolbar-actions {
+    order: 2;
+    margin-left: auto;
+  }
+
+  .reports-toolbar-card.statement-toolbar-card .reports-toolbar-left > div {
+    order: 3;
+    flex: 1 0 100%;
+    padding-top: 0.15rem;
+  }
+
   .reports-headline {
     font-size: 1.12rem;
   }

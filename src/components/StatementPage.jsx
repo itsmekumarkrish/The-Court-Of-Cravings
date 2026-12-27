@@ -243,7 +243,7 @@ export default function StatementPage({
   return (
     <div className="reports-page-wrapper">
       {/* Top Toolbar Card */}
-      <div className="reports-toolbar-card no-print">
+      <div className="reports-toolbar-card statement-toolbar-card no-print">
         <div className="reports-toolbar-left">
           <button
             type="button"
