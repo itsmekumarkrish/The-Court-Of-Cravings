@@ -61,6 +61,19 @@ export function getDeliveryOrderSignatureKey(orderOrId = '') {
  * deleted/next-day token reuse (e.g. ZOM-01, ZOM-02) never blocks fresh orders, while open
  * tabs in the same browser never double-print the same order.
  */
+export function isDeliveryOrderAutoPrinted(outletId = 'mysuru-express', orderOrId = '') {
+  const cleanKey = getDeliveryOrderSignatureKey(orderOrId);
+  if (!cleanKey || typeof window === 'undefined') return false;
+  const key = `${DELIVERY_AUTOPRINTED_IDS_PREFIX}${outletId || 'mysuru-express'}`;
+  try {
+    const raw = localStorage.getItem(key);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) && list.some(entry => entry && entry.id === cleanKey);
+  } catch {
+    return false;
+  }
+}
+
 export function claimDeliveryOrderAutoPrint(outletId = 'mysuru-express', orderOrId = '') {
   const cleanKey = getDeliveryOrderSignatureKey(orderOrId);
   if (!cleanKey || typeof window === 'undefined') return false;
@@ -452,15 +465,26 @@ export function updateLocalDeliveryOrderStatus(orderId, nextStatus, outletId = '
     o.id === orderId ? { ...o, status: nextStatus, updatedAt } : o
   ));
   saveLocalDeliveryOrders(updated, outletId);
-  try {
-    update(ref(rtdb, `${getOrdersRtdbPath(outletId)}/${orderId}`), {
-      status: nextStatus,
-      updatedAt
+  const path = `${getOrdersRtdbPath(outletId)}/${orderId}`;
+  const patchPayload = { status: nextStatus, updatedAt };
+  const patchViaRest = () => {
+    fetch(`https://court-of-cravings-default-rtdb.firebaseio.com/${path}.json`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patchPayload)
     }).catch((err) => {
-      console.warn('Could not update delivery order status in Firebase RTDB:', err?.message || err);
+      console.warn('REST status sync fallback failed:', err?.message || err);
+    });
+  };
+  try {
+    Promise.race([
+      update(ref(rtdb, path), patchPayload),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('RTDB update timeout')), 2200))
+    ]).catch(() => {
+      patchViaRest();
     });
   } catch {
-    // Ignore Firebase write error
+    patchViaRest();
   }
 }
 

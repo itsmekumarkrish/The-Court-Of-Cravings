@@ -21,6 +21,8 @@ import {
   subscribeToLocalDelivery,
   readStoredDeliveryAutoPrint,
   setStoredDeliveryAutoPrint,
+  claimDeliveryOrderAutoPrint,
+  isDeliveryOrderAutoPrinted,
   getDeliveryOrderSignatureKey
 } from '../services/deliverySandboxService';
 import {
@@ -712,7 +714,7 @@ export default function DeliveryOrderTaking({
 
   const handleAcceptAndPrintNewOrder = async (ord) => {
     updateLocalDeliveryOrderStatus(ord.id, 'preparing', restaurant.id);
-    if (autoPrintEnabled) {
+    if (autoPrintEnabled && claimDeliveryOrderAutoPrint(restaurant.id, ord)) {
       await triggerAutomaticPrint({ ...ord, status: 'preparing' }, { toastOnly: true });
     } else {
       showToastMsg(`Accepted #${ord.id} → Moved to Preparing`);
@@ -766,6 +768,7 @@ export default function DeliveryOrderTaking({
     setIsSlipModalOpen(true);
 
     if (autoPrintEnabled) {
+      claimDeliveryOrderAutoPrint(restaurant.id, newOrder);
       await triggerAutomaticPrint(newOrder);
     } else {
       setPrintSuccess(true);
@@ -886,7 +889,7 @@ export default function DeliveryOrderTaking({
                   className="pp-btn accept"
                 >
                   <Check size={13} />
-                  <span>Accept &amp; KOT</span>
+                  <span>{autoPrintEnabled && !isDeliveryOrderAutoPrinted(restaurant.id, ord) ? 'Accept & KOT' : 'Accept'}</span>
                 </button>
               </>
             ) : (

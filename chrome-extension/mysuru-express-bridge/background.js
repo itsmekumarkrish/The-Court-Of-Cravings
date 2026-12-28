@@ -85,10 +85,46 @@ async function writeOrderToCloud(rtdbBaseUrl, outletId, orderObj) {
   return orderObj;
 }
 
+async function patchOrderStatusInCloud(rtdbBaseUrl, outletId, orderId, nextStatus) {
+  const url = `${rtdbBaseUrl}/orders/delivery/${encodeURIComponent(outletId)}/${encodeURIComponent(orderId)}.json`;
+  const resp = await fetch(url, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      status: nextStatus,
+      updatedAt: new Date().toISOString()
+    })
+  });
+  if (!resp.ok) {
+    throw new Error(`Firebase status patch failed (HTTP ${resp.status})`);
+  }
+}
+
+const STATUS_PROGRESSION_RANK = {
+  new: 1,
+  preparing: 2,
+  ready: 3,
+  completed: 4,
+  cancelled: 5
+};
+
+function getSeenStatus(entry) {
+  if (!entry) return '';
+  if (typeof entry === 'string') return entry;
+  if (typeof entry === 'object' && typeof entry.status === 'string') return entry.status;
+  return 'new';
+}
+
+function getSeenTimestamp(entry) {
+  if (typeof entry === 'number') return entry;
+  if (entry && typeof entry === 'object' && typeof entry.ts === 'number') return entry.ts;
+  return 0;
+}
+
 function pruneSeenMap(seenMap) {
   const entries = Object.entries(seenMap);
   if (entries.length <= 450) return seenMap;
-  entries.sort((a, b) => (b[1] || 0) - (a[1] || 0));
+  entries.sort((a, b) => getSeenTimestamp(b[1]) - getSeenTimestamp(a[1]));
   return Object.fromEntries(entries.slice(0, 350));
 }
 
@@ -101,12 +137,22 @@ async function syncOrdersToFirebase(incomingOrders, { allowDuplicateTest = false
   const outletId = String(settings.outletId || 'mysuru-express').trim() || 'mysuru-express';
   const rtdbBaseUrl = String(settings.rtdbBaseUrl || DEFAULT_SETTINGS.rtdbBaseUrl).replace(/\/+$/, '');
   const nextSeen = { ...seenPlatformOrderIds };
+  let seenDirty = false;
+  let statusUpdatedCount = 0;
 
   const candidates = (incomingOrders || []).filter((ord) => {
     if (!ord || !ord.platformOrderId) return false;
     if (allowDuplicateTest) return true;
     const key = `${normalizePlatform(ord.platform)}:${ord.platformOrderId}`;
-    return !nextSeen[key];
+    const incomingStatus = String(ord.platformStatus || 'new').toLowerCase();
+    const prevSeenVal = nextSeen[key];
+    if (!prevSeenVal) return true;
+    const prevStatus = getSeenStatus(prevSeenVal);
+    return (
+      (incomingStatus === 'ready' || incomingStatus === 'completed' || incomingStatus === 'cancelled') &&
+      prevStatus !== incomingStatus &&
+      (STATUS_PROGRESSION_RANK[incomingStatus] || 0) > (STATUS_PROGRESSION_RANK[prevStatus] || 1)
+    );
   });
 
   if (candidates.length === 0) {
@@ -121,15 +167,40 @@ async function syncOrdersToFirebase(incomingOrders, { allowDuplicateTest = false
     const normPlatform = normalizePlatform(rawOrd.platform);
     const platOrdId = String(rawOrd.platformOrderId).trim();
     const seenKey = `${normPlatform}:${platOrdId}`;
+    const incomingStatus = String(rawOrd.platformStatus || 'new').toLowerCase();
 
     if (!allowDuplicateTest) {
-      const alreadyInCloud = workingList.some(
+      const existingOrder = workingList.find(
         (existing) =>
           normalizePlatform(existing.platform || existing.orderSource) === normPlatform &&
           String(existing.platformOrderId || '').trim() === platOrdId
       );
-      if (alreadyInCloud) {
-        nextSeen[seenKey] = Date.now();
+      if (existingOrder) {
+        const curRank = STATUS_PROGRESSION_RANK[existingOrder.status || 'new'] || 1;
+        const nextRank = STATUS_PROGRESSION_RANK[incomingStatus] || 1;
+        if (
+          (incomingStatus === 'ready' || incomingStatus === 'completed' || incomingStatus === 'cancelled') &&
+          nextRank > curRank &&
+          existingOrder.status !== 'completed'
+        ) {
+          await patchOrderStatusInCloud(rtdbBaseUrl, outletId, existingOrder.id, incomingStatus);
+          existingOrder.status = incomingStatus;
+          statusUpdatedCount += 1;
+        }
+        nextSeen[seenKey] = {
+          status: existingOrder.status || incomingStatus,
+          ts: Date.now()
+        };
+        seenDirty = true;
+        continue;
+      }
+      // Never create brand-new Firebase orders for already-completed/ready/cancelled historical cards
+      if (incomingStatus === 'ready' || incomingStatus === 'completed' || incomingStatus === 'cancelled') {
+        nextSeen[seenKey] = { status: incomingStatus, ts: Date.now() };
+        seenDirty = true;
+        continue;
+      }
+      if (!Array.isArray(rawOrd.items) || rawOrd.items.length === 0) {
         continue;
       }
     }
@@ -163,7 +234,8 @@ async function syncOrdersToFirebase(incomingOrders, { allowDuplicateTest = false
     await writeOrderToCloud(rtdbBaseUrl, outletId, orderPayload);
     workingList.unshift(orderPayload);
     if (!allowDuplicateTest) {
-      nextSeen[seenKey] = Date.now();
+      nextSeen[seenKey] = { status: 'new', ts: Date.now() };
+      seenDirty = true;
     }
     synced.push(orderPayload);
   }
@@ -177,17 +249,19 @@ async function syncOrdersToFirebase(incomingOrders, { allowDuplicateTest = false
     nextStats.lastError = '';
   }
 
-  await chrome.storage.local.set({
-    seenPlatformOrderIds: pruneSeenMap(nextSeen),
-    stats: nextStats
-  });
+  if (seenDirty || synced.length > 0) {
+    await chrome.storage.local.set({
+      seenPlatformOrderIds: pruneSeenMap(nextSeen),
+      stats: nextStats
+    });
+  }
 
   if (synced.length > 0) {
     chrome.action.setBadgeText({ text: String(nextStats.capturedToday) });
     chrome.action.setBadgeBackgroundColor({ color: '#166534' });
   }
 
-  return { ok: true, synced, stats: nextStats };
+  return { ok: true, synced, statusUpdatedCount, stats: nextStats };
 }
 
 function normalizeDishMatchKey(name) {

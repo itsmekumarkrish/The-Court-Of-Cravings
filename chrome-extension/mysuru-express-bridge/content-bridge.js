@@ -6,12 +6,43 @@
   if (window.__mfcContentBridgeInstalled) return;
   window.__mfcContentBridgeInstalled = true;
 
-  const IGNORED_STATUS_RE = /(delivered|completed|cancelled|canceled|rejected|expired|settled|archived|past)/i;
+  const IGNORED_STATUS_RE = /(settled|archived|past)/i;
   const ACTIVE_STATUS_RE = /(new|incoming|pending|created|placed|unconfirmed|accept|preparing|confirmed|cooking)/i;
 
-  const localSeenHashes = new Set();
+  const localSeenStatuses = new Map();
   const capturedMenuCatalog = new Map();
   let lastDomScanAt = 0;
+
+  function mapRawStatusToLifecycle(rawStatus) {
+    const s = String(rawStatus || '').trim();
+    if (!s) return '';
+    if (/(cancelled|canceled|rejected|expired)/i.test(s)) return 'cancelled';
+    if (/(delivered|completed|picked[\s_-]*up|dispatched|out[\s_-]*for[\s_-]*delivery|handed)/i.test(s)) return 'completed';
+    if (/(food[\s_-]*ready|order[\s_-]*ready|ready[\s_-]*for[\s_-]*pickup|\bready\b|prepared)/i.test(s)) return 'ready';
+    if (/(preparing|accepted|confirmed|cooking|in[\s_-]*kitchen)/i.test(s)) return 'preparing';
+    if (/(new|incoming|pending|created|placed|unconfirmed)/i.test(s)) return 'new';
+    return '';
+  }
+
+  function detectActiveTabStatusHint() {
+    const tabs = document.querySelectorAll('button, [role="tab"], a, div');
+    for (let i = 0; i < tabs.length; i += 1) {
+      const el = tabs[i];
+      const txt = (el.innerText || '').trim();
+      if (!txt || txt.length > 35) continue;
+      const m = txt.match(/^(Preparing|Ready|Picked\s*up|New|Dispatched|Cancelled)\s*\(\s*\d+\s*\)$/i);
+      if (!m) continue;
+      const cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
+      const isSelected =
+        el.getAttribute('aria-selected') === 'true' ||
+        /active|selected/i.test(el.className || '') ||
+        (cs && cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'rgb(255, 255, 255)');
+      if (isSelected) {
+        return mapRawStatusToLifecycle(m[1]);
+      }
+    }
+    return '';
+  }
 
   function detectPlatform() {
     const host = (window.location && window.location.hostname ? window.location.hostname : '').toLowerCase();
@@ -108,9 +139,9 @@
         if (statusRaw && IGNORED_STATUS_RE.test(statusRaw)) {
           continue;
         }
-        if (statusRaw && !ACTIVE_STATUS_RE.test(statusRaw)) {
-          // If it's an unrecognized non-active state (like "dispatched" / "picked_up"), skip it
-          if (/(dispatch|picked|out_for_delivery|handed)/i.test(statusRaw)) continue;
+        const mappedStatus = mapRawStatusToLifecycle(statusRaw);
+        if (statusRaw && !ACTIVE_STATUS_RE.test(statusRaw) && !mappedStatus) {
+          continue;
         }
 
         const rawId = String(
@@ -149,9 +180,32 @@
           packagingCharge,
           totalAmount,
           notes,
+          platformStatus: mappedStatus || 'new',
           capturedSource: 'network-json'
         });
         continue;
+      }
+
+      const statusOnlyId = String(
+        node.display_id || node.displayId || node.short_id || node.shortId || node.order_id || node.orderId || node.order_number || node.orderNumber || node.tab_id || node.tabId || ''
+      ).trim();
+      const statusOnlyRaw = String(
+        node.order_status || node.orderStatus || node.status || node.state || node.tab || ''
+      ).trim();
+      const statusOnlyMapped = mapRawStatusToLifecycle(statusOnlyRaw);
+      if (statusOnlyId && (statusOnlyMapped === 'ready' || statusOnlyMapped === 'completed' || statusOnlyMapped === 'cancelled')) {
+        found.push({
+          platform,
+          platformOrderId: statusOnlyId.replace(/^#/, ''),
+          customerName: '',
+          items: [],
+          subtotalAmount: 0,
+          packagingCharge: 0,
+          totalAmount: 0,
+          notes: '',
+          platformStatus: statusOnlyMapped,
+          capturedSource: 'network-status'
+        });
       }
 
       const values = Object.values(node);
@@ -240,6 +294,7 @@
     }
     const orders = [];
     const seenIdsInDom = new Set();
+    const tabStatusHint = detectActiveTabStatusHint();
     const selectors = [
       '[data-testid*="order"]',
       '[class*="order-card"]',
@@ -251,7 +306,7 @@
     candidates.forEach((el) => {
       const text = (el.innerText || '').trim();
       if (!text || text.length < 20 || text.length > 2200) return;
-      if (IGNORED_STATUS_RE.test(text) && !/\b(new|accept|incoming|preparing|order ready)\b/i.test(text)) return;
+      if (IGNORED_STATUS_RE.test(text)) return;
 
       // Support both 4-digit Zomato tab IDs ("ID:\n0170") and longer 5-14 digit order IDs
       const idMatch = text.match(/\b(?:Order\s*)?(?:ID\s*[:#]|#)\s*(\d{4,14})/i);
@@ -303,6 +358,20 @@
         totalAmount = fallbackSum > 0 ? fallbackSum : standaloneLast;
       }
 
+      let domStatus = tabStatusHint || '';
+      if (/\b(cancelled|canceled|order rejected)\b/i.test(text)) {
+        domStatus = 'cancelled';
+      } else if (/\b(picked\s*up\s*(?:by|at)|order\s*delivered|delivered\s*at|mark\s*delivered)\b/i.test(text)) {
+        domStatus = 'completed';
+      } else if (/\b(ready\s*for\s*pickup|food\s*(?:is\s*)?ready|mark\s*picked\s*up|waiting\s*for\s*rider\s*pickup)\b/i.test(text)) {
+        domStatus = 'ready';
+      } else if (/\border\s*ready\b/i.test(text)) {
+        // Zomato's Preparing card shows the blue "Order ready (MM:SS)" button
+        domStatus = 'preparing';
+      } else if (/\b(accept\s*order|reject|new\s*order)\b/i.test(text)) {
+        domStatus = 'new';
+      }
+
       seenIdsInDom.add(platformOrderId);
       orders.push({
         platform,
@@ -313,6 +382,7 @@
         packagingCharge: 0,
         totalAmount,
         notes: '',
+        platformStatus: domStatus || 'new',
         capturedSource: 'dom-card'
       });
     });
@@ -323,8 +393,10 @@
     if (!Array.isArray(orders) || orders.length === 0) return;
     const fresh = orders.filter((ord) => {
       const key = `${ord.platform}:${ord.platformOrderId}`;
-      if (!ord.platformOrderId || localSeenHashes.has(key)) return false;
-      localSeenHashes.add(key);
+      if (!ord.platformOrderId) return false;
+      const nextStatus = ord.platformStatus || 'new';
+      if (localSeenStatuses.get(key) === nextStatus) return false;
+      localSeenStatuses.set(key, nextStatus);
       return true;
     });
     if (fresh.length === 0) return;
