@@ -2111,7 +2111,7 @@ export async function printOrderAutomatically(order, restaurant, onStatusUpdate 
   const hasBluetooth = typeof navigator !== 'undefined' && Boolean(navigator.bluetooth);
 
   if (!isPersistentBleConnected() && !isAndroid) {
-    const bridge = await checkWindowsBridgeHealth(350);
+    const bridge = await checkWindowsBridgeHealth(900);
     const savedLanIp = getSavedEpsonLanIp(restaurant?.id, scope);
     if (bridge?.ok && (bridge?.printer || savedLanIp)) {
       return printViaWindowsBridge(

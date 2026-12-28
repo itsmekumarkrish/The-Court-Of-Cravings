@@ -21,8 +21,7 @@ import {
   subscribeToLocalDelivery,
   readStoredDeliveryAutoPrint,
   setStoredDeliveryAutoPrint,
-  claimDeliveryOrderAutoPrint,
-  playDeliveryBellSound
+  getDeliveryOrderSignatureKey
 } from '../services/deliverySandboxService';
 import {
   printOrderAutomatically,
@@ -175,13 +174,15 @@ export default function DeliveryOrderTaking({
   const [showIpAuthModal, setShowIpAuthModal] = useState(false);
   const isWinApp = isWindowsDesktopApp();
 
-  const seenOrderIdsRef = useRef(new Set(getLocalDeliveryOrders(currentRestaurantId).map(o => o.id)));
+  const seenOrderIdsRef = useRef(
+    new Set(getLocalDeliveryOrders(currentRestaurantId).map(o => getDeliveryOrderSignatureKey(o)).filter(Boolean))
+  );
   const firebaseHydratedRef = useRef(false);
-  const autoPrintEnabledRef = useRef(false);
-  const triggerAutoPrintRef = useRef(null);
 
   useEffect(() => {
-    seenOrderIdsRef.current = new Set(getLocalDeliveryOrders(currentRestaurantId).map(o => o.id));
+    seenOrderIdsRef.current = new Set(
+      getLocalDeliveryOrders(currentRestaurantId).map(o => getDeliveryOrderSignatureKey(o)).filter(Boolean)
+    );
     firebaseHydratedRef.current = false;
 
     const unsubMenu = subscribeToMenuOverrides((next) => setMenuOverrides(next));
@@ -195,26 +196,25 @@ export default function DeliveryOrderTaking({
 
       if (source === 'firebase') {
         if (!firebaseHydratedRef.current) {
-          orders.forEach(o => { if (o?.id) seenOrderIdsRef.current.add(o.id); });
+          orders.forEach(o => {
+            const sig = getDeliveryOrderSignatureKey(o);
+            if (sig) seenOrderIdsRef.current.add(sig);
+          });
           firebaseHydratedRef.current = true;
           return;
         }
-        const brandNewOrders = orders.filter(
-          o => o?.id && !seenOrderIdsRef.current.has(o.id) && o.status === 'new' && !o.isSampleDemo
-        );
-        orders.forEach(o => { if (o?.id) seenOrderIdsRef.current.add(o.id); });
+        const brandNewOrders = orders.filter((o) => {
+          const sig = getDeliveryOrderSignatureKey(o);
+          return sig && !seenOrderIdsRef.current.has(sig) && o.status === 'new' && !o.isSampleDemo;
+        });
+        orders.forEach(o => {
+          const sig = getDeliveryOrderSignatureKey(o);
+          if (sig) seenOrderIdsRef.current.add(sig);
+        });
         if (brandNewOrders.length > 0) {
-          playDeliveryBellSound();
           const newest = brandNewOrders[0];
           const platLabel = (newest.platform || newest.orderSource) === 'zomato' ? 'Zomato' : 'Swiggy';
           showToastMsg(`New ${platLabel} Order #${newest.id}!`);
-          if (autoPrintEnabledRef.current && triggerAutoPrintRef.current) {
-            brandNewOrders.forEach(ord => {
-              if (claimDeliveryOrderAutoPrint(currentRestaurantId, ord.id)) {
-                triggerAutoPrintRef.current(ord, { toastOnly: true });
-              }
-            });
-          }
         }
       }
     });
@@ -780,9 +780,6 @@ export default function DeliveryOrderTaking({
     return rawDishes.filter(d => matchesDishSearch(d, priceSearch, supportsKannada));
   }, [rawDishes, priceSearch, supportsKannada]);
 
-  autoPrintEnabledRef.current = autoPrintEnabled;
-  triggerAutoPrintRef.current = triggerAutomaticPrint;
-
   const deliveryPrinterButtonLabel = useMemo(() => {
     if (effectiveDeliveryLanIp) {
       return isUsingCounterFallback ? `LAN: ${effectiveDeliveryLanIp}` : `KOT: ${effectiveDeliveryLanIp}`;
@@ -1088,6 +1085,22 @@ export default function DeliveryOrderTaking({
                 </div>
               </button>
               <div className="pp-summary-actions">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoPrintEnabled}
+                  onClick={handleToggleAutoPrint}
+                  className={`pp-summary-btn printer ${autoPrintEnabled ? 'connected' : ''}`}
+                  title={
+                    autoPrintEnabled
+                      ? 'Swiggy & Zomato Auto-Print is ON (new online orders print automatically across all screens). Click to pause.'
+                      : 'Swiggy & Zomato Auto-Print is OFF. Click to turn ON automatic printing.'
+                  }
+                  id="delivery-board-autoprint-toggle-btn"
+                >
+                  <Printer size={13} />
+                  <span>{autoPrintEnabled ? 'Auto-Print: ON' : 'Auto-Print: OFF'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={handleOpenPrinterModal}

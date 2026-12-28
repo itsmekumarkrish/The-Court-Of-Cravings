@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import CustomerMenu from './components/CustomerMenu';
 import RestaurantDashboard from './components/RestaurantDashboard';
 import QRGenerator from './components/QRGenerator';
@@ -17,7 +17,8 @@ import {
 } from './services/orderService';
 import {
   connectPersistentBlePrinter, disconnectPersistentBlePrinter,
-  reconnectSavedBlePrinter, connectPersistentSerialPrinter
+  reconnectSavedBlePrinter, connectPersistentSerialPrinter,
+  printOrderAutomatically
 } from './services/thermalPrinterService';
 import {
   PRIMARY_OUTLET,
@@ -28,7 +29,15 @@ import {
   canRoleAccessView,
   subscribeToCompanyAndOutlets
 } from './services/outletService';
-import { isDeliveryEnabledOutlet } from './services/deliverySandboxService';
+import {
+  isDeliveryEnabledOutlet,
+  getLocalDeliveryOrders,
+  subscribeToLocalDelivery,
+  readStoredDeliveryAutoPrint,
+  claimDeliveryOrderAutoPrint,
+  getDeliveryOrderSignatureKey,
+  playDeliveryBellSound
+} from './services/deliverySandboxService';
 import {
   ChefHat, QrCode, Smartphone, Lock, BarChart3, FileText, UtensilsCrossed,
   Menu, X, RefreshCw, ChevronRight, Building2, ShoppingBag, Columns2,
@@ -354,6 +363,133 @@ export default function App() {
       : isPosAuthenticated
         ? 'cashier'
         : null;
+
+  const isPortalDeliverySession =
+    Boolean(currentRole) &&
+    activeView !== 'customer' &&
+    activeView !== 'master' &&
+    isDeliveryEnabledOutlet(currentRestaurantId);
+
+  const [deliveryAutoPrintBanner, setDeliveryAutoPrintBanner] = useState({ text: '', isError: false });
+  const deliveryPrintQueueRef = useRef(Promise.resolve());
+  const deliveryContextRef = useRef({ outlet: activeOutlet, view: activeView });
+  useEffect(() => {
+    deliveryContextRef.current = { outlet: activeOutlet, view: activeView };
+  }, [activeOutlet, activeView]);
+
+  // Portal-wide Swiggy/Zomato Auto-Print: runs continuously across Take Order, Swiggy/Zomato, Kitchen, Reports & Desktop App
+  useEffect(() => {
+    if (!isPortalDeliverySession || typeof window === 'undefined') return undefined;
+
+    let active = true;
+    let bannerTimer = null;
+    const seenSigKeys = new Set(
+      getLocalDeliveryOrders(currentRestaurantId)
+        .map(o => getDeliveryOrderSignatureKey(o))
+        .filter(Boolean)
+    );
+    let hydrated = false;
+
+    const showBanner = (text, isError = false) => {
+      if (!active) return;
+      setDeliveryAutoPrintBanner({ text, isError });
+      if (bannerTimer) clearTimeout(bannerTimer);
+      bannerTimer = setTimeout(() => {
+        if (active) setDeliveryAutoPrintBanner({ text: '', isError: false });
+      }, isError ? 6500 : 4500);
+    };
+
+    const enqueueAutoPrintOrders = (ordersList) => {
+      const autoEnabled = readStoredDeliveryAutoPrint(currentRestaurantId);
+      if (!autoEnabled || !Array.isArray(ordersList) || ordersList.length === 0) return;
+
+      const sortedOldestFirst = [...ordersList].sort(
+        (a, b) => (Date.parse(a?.createdAt) || 0) - (Date.parse(b?.createdAt) || 0)
+      );
+
+      sortedOldestFirst.forEach((ord) => {
+        if (!claimDeliveryOrderAutoPrint(currentRestaurantId, ord)) return;
+        const platLabel = (ord.platform || ord.orderSource) === 'zomato' ? 'Zomato' : 'Swiggy';
+        const platTag = ord.platformOrderId ? ` (${ord.platformOrderId})` : '';
+
+        deliveryPrintQueueRef.current = deliveryPrintQueueRef.current.then(async () => {
+          if (!active) return;
+          showBanner(`New ${platLabel} #${ord.id}${platTag} — Auto-printing to Counter printer...`, false);
+          let guardTimer = null;
+          try {
+            const targetOutlet = deliveryContextRef.current.outlet || getOutletById(currentRestaurantId);
+            const printPromise = printOrderAutomatically(ord, targetOutlet, () => {});
+            const guardPromise = new Promise((_, reject) => {
+              guardTimer = setTimeout(() => {
+                reject(new Error('Auto-print timed out. Check printer connection.'));
+              }, 28000);
+            });
+            const msg = await Promise.race([printPromise, guardPromise]);
+            showBanner(
+              typeof msg === 'string'
+                ? `${platLabel} #${ord.id}: ${msg}`
+                : `Printed ${platLabel} #${ord.id}!`,
+              false
+            );
+          } catch (err) {
+            showBanner(
+              `${platLabel} #${ord.id}${platTag} received — ${err?.message || 'Check printer connection'}`,
+              true
+            );
+          } finally {
+            if (guardTimer) clearTimeout(guardTimer);
+          }
+        });
+      });
+    };
+
+    const unsubDelivery = subscribeToLocalDelivery(currentRestaurantId, ({ orders, source }) => {
+      if (source !== 'firebase' || !Array.isArray(orders)) return;
+
+      if (!hydrated) {
+        const nowMs = Date.now();
+        const recentNewOrders = orders.filter((o) => {
+          if (!o?.id || o.isSampleDemo || o.status !== 'new') return false;
+          const createdMs = Date.parse(o.createdAt);
+          if (!Number.isFinite(createdMs)) return false;
+          const ageMs = nowMs - createdMs;
+          return ageMs >= -60000 && ageMs <= 180000;
+        });
+        orders.forEach((o) => {
+          const sig = getDeliveryOrderSignatureKey(o);
+          if (sig) seenSigKeys.add(sig);
+        });
+        hydrated = true;
+        if (recentNewOrders.length > 0) {
+          enqueueAutoPrintOrders(recentNewOrders);
+        }
+        return;
+      }
+
+      const brandNewOrders = orders.filter((o) => {
+        const sig = getDeliveryOrderSignatureKey(o);
+        return sig && !seenSigKeys.has(sig) && o.status === 'new' && !o.isSampleDemo;
+      });
+      orders.forEach((o) => {
+        const sig = getDeliveryOrderSignatureKey(o);
+        if (sig) seenSigKeys.add(sig);
+      });
+
+      if (brandNewOrders.length > 0) {
+        const currentView = deliveryContextRef.current.view;
+        if (currentView !== 'kitchen' && currentView !== 'desk') {
+          playDeliveryBellSound();
+        }
+        enqueueAutoPrintOrders(brandNewOrders);
+      }
+    });
+
+    return () => {
+      active = false;
+      if (bannerTimer) clearTimeout(bannerTimer);
+      unsubDelivery();
+    };
+  }, [currentRestaurantId, isPortalDeliverySession]);
   const canView = (view) => canRoleAccessView(activeOutlet, currentRole, view);
 
   useEffect(() => {
@@ -1024,6 +1160,32 @@ export default function App() {
 
   return (
     <div className={activeView === 'customer' && !(showMasterAuthModal && !isMasterAuthenticated) ? 'app-wrapper' : 'cafe-wrapper'}>
+      {isPortalDeliverySession && deliveryAutoPrintBanner.text && (
+        <div
+          className="no-print"
+          id="portal-delivery-autoprint-banner"
+          style={{
+            position: 'fixed',
+            bottom: '1rem',
+            right: '1rem',
+            zIndex: 1200,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.45rem',
+            padding: '0.58rem 0.9rem',
+            borderRadius: '10px',
+            fontSize: '0.82rem',
+            fontWeight: 700,
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.22)',
+            border: deliveryAutoPrintBanner.isError ? '1px solid #FCA5A5' : '1px solid #86EFAC',
+            background: deliveryAutoPrintBanner.isError ? '#FEF2F2' : '#ECFDF5',
+            color: deliveryAutoPrintBanner.isError ? '#991B1B' : '#065F46'
+          }}
+        >
+          <Bike size={15} />
+          <span>{deliveryAutoPrintBanner.text}</span>
+        </div>
+      )}
       {/* ====================================================================
           0. MASTER FLOW OWNER PORTAL (MYFOODCART ALL OUTLETS CONTROL)
           ==================================================================== */}

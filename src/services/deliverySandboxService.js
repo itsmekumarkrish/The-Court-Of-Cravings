@@ -41,22 +41,38 @@ export function setStoredDeliveryAutoPrint(outletId = 'mysuru-express', enabled 
   }
 }
 
+export function getDeliveryOrderSignatureKey(orderOrId = '') {
+  if (orderOrId && typeof orderOrId === 'object') {
+    const baseId = String(orderOrId.id || '').trim();
+    if (!baseId) return '';
+    const platId = String(orderOrId.platformOrderId || '').trim();
+    const created = String(orderOrId.createdAt || '').trim();
+    if (platId || created) {
+      return `${baseId}::${platId}::${created}`;
+    }
+    return baseId;
+  }
+  return String(orderOrId || '').trim();
+}
+
 /**
  * Claim a brand-new delivery order for automatic KOT printing across open POS/Delivery tabs.
- * Returns true only once per order ID so Counter POS and Delivery Hub never double-print.
+ * Returns true only once per unique order signature (id + platformOrderId + createdAt) so
+ * deleted/next-day token reuse (e.g. ZOM-01, ZOM-02) never blocks fresh orders, while open
+ * tabs in the same browser never double-print the same order.
  */
-export function claimDeliveryOrderAutoPrint(outletId = 'mysuru-express', orderId = '') {
-  const cleanId = String(orderId || '').trim();
-  if (!cleanId || typeof window === 'undefined') return false;
+export function claimDeliveryOrderAutoPrint(outletId = 'mysuru-express', orderOrId = '') {
+  const cleanKey = getDeliveryOrderSignatureKey(orderOrId);
+  if (!cleanKey || typeof window === 'undefined') return false;
   const key = `${DELIVERY_AUTOPRINTED_IDS_PREFIX}${outletId || 'mysuru-express'}`;
   try {
     const raw = localStorage.getItem(key);
     const list = raw ? JSON.parse(raw) : [];
     const safeList = Array.isArray(list) ? list : [];
-    if (safeList.some(entry => entry && entry.id === cleanId)) {
+    if (safeList.some(entry => entry && entry.id === cleanKey)) {
       return false;
     }
-    const nextList = [{ id: cleanId, ts: Date.now() }, ...safeList].slice(0, 80);
+    const nextList = [{ id: cleanKey, ts: Date.now() }, ...safeList].slice(0, 200);
     localStorage.setItem(key, JSON.stringify(nextList));
     return true;
   } catch {
