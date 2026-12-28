@@ -1382,7 +1382,7 @@ export default function DeliveryOrderTaking({
                           className={`cat-pill ${selectedCategory === category ? 'active' : ''}`}
                           onClick={() => setSelectedCategory(category)}
                         >
-                          <CategoryIcon name={category} fallback={activeIcons[category]} size={15} />
+                          <CategoryIcon category={category} icon={activeIcons[category]} size={15} />
                           <span>{getLocalizedCategoryLabel(category, menuLang)}</span>
                         </button>
                       ))}
@@ -1399,26 +1399,24 @@ export default function DeliveryOrderTaking({
                   </div>
                 ) : (
                   Object.entries(dishesByCategory).map(([category, items]) => (
-                    <div key={category} className="menu-section" style={{ marginBottom: '1.25rem' }}>
-                      <div className="section-header" style={{ marginBottom: '0.6rem' }}>
-                        <h3 className="section-title" style={{ fontSize: '0.98rem' }}>
-                          {getLocalizedCategoryLabel(category, menuLang)}
-                        </h3>
-                        <span className="section-count">{items.length} {ui.itemsLabel}</span>
+                    <div key={category} style={{ marginBottom: '1rem' }}>
+                      <div className="category-group-title" style={{ marginTop: 0 }}>
+                        <CategoryIcon category={category} icon={activeIcons[category]} size={16} />
+                        <span>{getLocalizedCategoryLabel(category, menuLang)}</span>
                       </div>
 
-                      <div className={`dishes-grid ${POS_GRID_CLASS[effectiveViewMode] || ''}`}>
+                      <div className={`pos-dishes-grid ${POS_GRID_CLASS[effectiveViewMode] || ''}`}>
                         {items.map(dish => (
                           <MenuDishCard
                             key={dish.id}
                             dish={dish}
                             currency={restaurant.currency}
-                            quantity={cart[dish.id] || 0}
+                            qty={cart[dish.id] || 0}
+                            onUpdateQuantity={updateQuantity}
                             viewMode={effectiveViewMode}
-                            lang={menuLang}
-                            onAdd={() => updateQuantity(dish.id, 1)}
-                            onIncrement={() => updateQuantity(dish.id, 1)}
-                            onDecrement={() => updateQuantity(dish.id, -1)}
+                            addButtonId={`delivery-add-${dish.id}`}
+                            lazyImage
+                            language={menuLang}
                           />
                         ))}
                       </div>
