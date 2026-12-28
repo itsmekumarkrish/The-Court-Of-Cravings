@@ -194,7 +194,31 @@
         }
       });
 
-      // Zomato detail panel puts item price on the next line ("1 x Rice Bath" followed by "₹89")
+      // Zomato Partner renders "2 x", "Set Masala Dosa", "₹278" on consecutive block lines
+      if (addedFromThisLine === 0 && i + 1 < lines.length) {
+        const qtyOnlyMatch = line.match(/^(\d+)\s*[x×]$/i);
+        if (qtyOnlyMatch) {
+          const qty = Math.max(1, parseInt(qtyOnlyMatch[1], 10) || 1);
+          const nextName = String(lines[i + 1] || '').trim();
+          if (
+            nextName &&
+            nextName.length < 100 &&
+            !/^(?:₹|Rs\.?)\s*\d/i.test(nextName) &&
+            !/^(?:Total\s*Bill|PAID|Send\s*cutlery|View\s*all)/i.test(nextName)
+          ) {
+            items.push({
+              id: `dom-${items.length + 1}`,
+              name: nextName,
+              price: 0,
+              quantity: qty
+            });
+            addedFromThisLine = 1;
+            i += 1;
+          }
+        }
+      }
+
+      // Zomato detail panel puts item price on the next line ("1 x Rice Bath" or "2 x\nSet Masala Dosa" followed by "₹278")
       if (addedFromThisLine === 1 && items.length > 0 && items[items.length - 1].price === 0 && i + 1 < lines.length) {
         const nextPriceMatch = lines[i + 1].match(/^(?:₹|Rs\.?)\s*(\d+(?:\.\d+)?)$/);
         if (nextPriceMatch) {
@@ -229,14 +253,14 @@
       if (!text || text.length < 20 || text.length > 2200) return;
       if (IGNORED_STATUS_RE.test(text) && !/\b(new|accept|incoming|preparing|order ready)\b/i.test(text)) return;
 
-      // Support both 4-digit Zomato tab IDs ("ID: 0761") and longer 5-14 digit order IDs
-      const idMatch = text.match(/(?:Order\s*)?(?:ID|#)\s*[:#]?\s*(\d{4,14})/i);
+      // Support both 4-digit Zomato tab IDs ("ID:\n0170") and longer 5-14 digit order IDs
+      const idMatch = text.match(/\b(?:Order\s*)?(?:ID\s*[:#]|#)\s*(\d{4,14})/i);
       if (!idMatch) return;
       const platformOrderId = idMatch[1];
       if (seenIdsInDom.has(platformOrderId)) return;
 
       // Ensure we picked an individual card rather than a wrapper containing multiple orders
-      const distinctIds = new Set(Array.from(text.matchAll(/(?:Order\s*)?(?:ID|#)\s*[:#]?\s*(\d{4,14})/gi)).map(m => m[1]));
+      const distinctIds = new Set(Array.from(text.matchAll(/\b(?:Order\s*)?(?:ID\s*[:#]|#)\s*(\d{4,14})/gi)).map(m => m[1]));
       if (distinctIds.size > 1) return;
 
       const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
@@ -250,17 +274,20 @@
       } else {
         for (let i = 1; i < lines.length; i += 1) {
           if (/^(?:\d+(?:st|nd|rd|th)\s+order|Placed\s*:)/i.test(lines[i])) {
-            const prev = lines[i - 1].replace(/[▸▶►>]+$/g, '').trim();
-            if (
-              prev &&
-              prev.length >= 2 &&
-              prev.length <= 42 &&
-              /[A-Za-z]{2,}/.test(prev) &&
-              !/^(?:KOT|ORDER|ZOMATO|SWIGGY|PAID|Call|ID\s*:)/i.test(prev)
-            ) {
-              customerName = prev;
-              break;
+            for (let k = i - 1; k >= Math.max(0, i - 3); k -= 1) {
+              const cand = lines[k].replace(/[▸▶►>]+$/g, '').trim();
+              if (
+                cand &&
+                cand.length >= 2 &&
+                cand.length <= 42 &&
+                /[A-Za-z]{2,}/.test(cand) &&
+                !/^(?:KOT|ORDER|ZOMATO|SWIGGY|PAID|Call|ID\s*:?|Timeline)$/i.test(cand)
+              ) {
+                customerName = cand;
+                break;
+              }
             }
+            if (customerName) break;
           }
         }
       }
