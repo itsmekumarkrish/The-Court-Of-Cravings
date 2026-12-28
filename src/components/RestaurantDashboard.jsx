@@ -7,7 +7,47 @@ import {
 } from '../services/orderService';
 import { ChefHat, Volume2, VolumeX, ArrowLeft, RefreshCw, Sparkles, Clock, BarChart3, Trash2, CheckCheck, Bell, Mic, ChevronDown, Printer, Bluetooth, Banknote, Smartphone } from 'lucide-react';
 import ReceiptModal from './ReceiptModal';
+import PlatformLogo from './PlatformLogo';
 import { printBillAuto } from '../services/thermalPrinterService';
+import {
+  getLocalDeliveryOrders,
+  subscribeToLocalDelivery,
+  syncDeliveryOrdersFromCloud,
+  updateLocalDeliveryOrderStatus,
+  isDeliveryEnabledOutlet
+} from '../services/deliverySandboxService';
+
+function getKitchenDismissedStorageKey(outletId = 'mysuru-express') {
+  return `coc_kitchen_dismissed_delivery_${outletId || 'mysuru-express'}`;
+}
+
+function readDismissedDeliveryIds(outletId = 'mysuru-express') {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = localStorage.getItem(getKitchenDismissedStorageKey(outletId));
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeDismissedDeliveryIds(outletId, idSet) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(
+      getKitchenDismissedStorageKey(outletId),
+      JSON.stringify(Array.from(idSet).slice(-120))
+    );
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+function isKitchenDeliveryOrder(order) {
+  const src = String(order?.orderSource || order?.platform || '').trim().toLowerCase();
+  return order?.orderType === 'delivery' || src === 'swiggy' || src === 'zomato';
+}
 
 function getColumnCount(width) {
   if (width <= 680) return 1;
@@ -48,6 +88,12 @@ export default function RestaurantDashboard({
   onAutoPrintModeChange = () => {}
 }) {
   const [orders, setOrders] = useState(() => getAllOrders(currentRestaurantId));
+  const [deliveryOrders, setDeliveryOrders] = useState(() =>
+    isDeliveryEnabledOutlet(currentRestaurantId) ? getLocalDeliveryOrders(currentRestaurantId) : []
+  );
+  const [dismissedDeliveryIds, setDismissedDeliveryIds] = useState(() =>
+    readDismissedDeliveryIds(currentRestaurantId)
+  );
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState('Just now');
   const [syncStatus, setSyncStatus] = useState(() => getSyncStatus());
@@ -167,12 +213,19 @@ export default function RestaurantDashboard({
     restaurantRef.current = restaurant;
   }, [restaurant]);
 
-  // Strict sorting: Newest regular orders ALWAYS appear at the very top, hiding dismissed & COC HD orders
+  // Strict sorting: Newest regular + Swiggy/Zomato orders ALWAYS appear at the very top, hiding dismissed & COC HD orders
   const cafeOrders = useMemo(() => {
-    return orders
-      .filter(o => o.restaurantId === restaurant.id && !o.dismissedFromKitchen && !isHDOrder(o))
+    const regularList = orders.filter(
+      o => o.restaurantId === restaurant.id && !o.dismissedFromKitchen && !isHDOrder(o)
+    );
+    const deliveryList = isDeliveryEnabledOutlet(restaurant.id)
+      ? deliveryOrders.filter(
+          o => !o.isSampleDemo && o.status !== 'cancelled' && !dismissedDeliveryIds.has(o.id)
+        )
+      : [];
+    return [...regularList, ...deliveryList]
       .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
-  }, [orders, restaurant.id]);
+  }, [orders, deliveryOrders, dismissedDeliveryIds, restaurant.id]);
 
   // Balanced shortest-column masonry so tall orders never leave black gaps beside short cards
   const masonryColumns = useMemo(() => {
@@ -205,9 +258,16 @@ export default function RestaurantDashboard({
     return VOICE_OPTIONS.find(v => v.id === selectedVoice) || VOICE_OPTIONS[0];
   }, [selectedVoice]);
 
-  const handleRemoveCard = (orderId, e) => {
+  const handleRemoveCard = (order, e) => {
     if (e) e.stopPropagation();
-    removeOrderFromKitchen(orderId, currentRestaurantId);
+    if (isKitchenDeliveryOrder(order)) {
+      const nextSet = new Set(dismissedDeliveryIds);
+      nextSet.add(order.id);
+      setDismissedDeliveryIds(nextSet);
+      writeDismissedDeliveryIds(currentRestaurantId, nextSet);
+      return;
+    }
+    removeOrderFromKitchen(order.id, currentRestaurantId);
     const fresh = getAllOrders(currentRestaurantId);
     setOrders(fresh);
   };
@@ -216,6 +276,15 @@ export default function RestaurantDashboard({
     clearCompletedKitchenOrders(restaurant.id);
     const fresh = getAllOrders(currentRestaurantId);
     setOrders(fresh);
+
+    if (isDeliveryEnabledOutlet(restaurant.id)) {
+      const nextSet = new Set(dismissedDeliveryIds);
+      deliveryOrders
+        .filter(o => o.status === 'completed')
+        .forEach(o => { if (o?.id) nextSet.add(o.id); });
+      setDismissedDeliveryIds(nextSet);
+      writeDismissedDeliveryIds(currentRestaurantId, nextSet);
+    }
   };
 
   // Auto-sync mechanism: Firebase real-time listener + BroadcastChannel + storage events + 2s local heartbeat
@@ -306,11 +375,62 @@ export default function RestaurantDashboard({
     };
   }, [currentRestaurantId]);
 
+  // Subscribe to Swiggy & Zomato orders for outlets with delivery enabled so Kitchen sees them live
+  useEffect(() => {
+    setDismissedDeliveryIds(readDismissedDeliveryIds(currentRestaurantId));
+    if (!isDeliveryEnabledOutlet(currentRestaurantId)) {
+      setDeliveryOrders([]);
+      return undefined;
+    }
+
+    const initialList = getLocalDeliveryOrders(currentRestaurantId);
+    setDeliveryOrders(initialList);
+    const seenDeliveryIds = new Set(initialList.map(o => o?.id).filter(Boolean));
+    let hydrated = false;
+
+    const unsubDelivery = subscribeToLocalDelivery(currentRestaurantId, ({ orders: nextDel, source }) => {
+      if (!Array.isArray(nextDel)) return;
+      setDeliveryOrders(nextDel);
+      setLastSyncTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+
+      if (source !== 'firebase') return;
+      if (!hydrated) {
+        nextDel.forEach(o => { if (o?.id) seenDeliveryIds.add(o.id); });
+        hydrated = true;
+        return;
+      }
+
+      const incoming = nextDel.filter(
+        o => o?.id && !seenDeliveryIds.has(o.id) && !o.isSampleDemo && o.status !== 'cancelled' && o.status !== 'completed'
+      );
+      nextDel.forEach(o => { if (o?.id) seenDeliveryIds.add(o.id); });
+
+      if (soundEnabledRef.current && incoming.length > 0) {
+        const newest = [...incoming].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0];
+        if (newest) {
+          playNewOrderAlert(newest.id, selectedVoiceRef.current);
+        }
+      }
+    });
+
+    return () => {
+      unsubDelivery();
+    };
+  }, [currentRestaurantId]);
+
   // Manual Sync button handler — pulls directly from Firebase Cloud RTDB
   const handleManualSync = async () => {
     setIsSyncing(true);
-    const fresh = await syncOrdersFromCloud(currentRestaurantId);
+    const [fresh, freshDel] = await Promise.all([
+      syncOrdersFromCloud(currentRestaurantId),
+      isDeliveryEnabledOutlet(currentRestaurantId)
+        ? syncDeliveryOrdersFromCloud(currentRestaurantId)
+        : Promise.resolve([])
+    ]);
     setOrders(fresh);
+    if (Array.isArray(freshDel)) {
+      setDeliveryOrders(freshDel);
+    }
     setLastSyncTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
     
     setTimeout(() => {
@@ -318,13 +438,19 @@ export default function RestaurantDashboard({
     }, 600);
   };
 
-  const handleNextStatus = (orderId, currentStatus) => {
+  const handleNextStatus = (order, currentStatus) => {
     let nextStatus = 'preparing';
     if (currentStatus === 'new') nextStatus = 'preparing';
     else if (currentStatus === 'preparing') nextStatus = 'ready';
     else if (currentStatus === 'ready') nextStatus = 'completed';
 
-    updateOrderStatus(orderId, nextStatus, currentRestaurantId);
+    if (isKitchenDeliveryOrder(order)) {
+      updateLocalDeliveryOrderStatus(order.id, nextStatus, currentRestaurantId);
+      setDeliveryOrders(getLocalDeliveryOrders(currentRestaurantId));
+      return;
+    }
+
+    updateOrderStatus(order.id, nextStatus, currentRestaurantId);
     const updated = getAllOrders(currentRestaurantId);
     setOrders(updated);
   };
@@ -563,7 +689,10 @@ export default function RestaurantDashboard({
             <div key={colIdx} className="orders-masonry-col">
               {colItems.map(({ order, index }) => {
                 const isTopOrder = index === 0 && order.status !== 'completed';
-                const isCounterPaidOrder = order.orderSource === 'cafe-pos' && (order.paymentMethod === 'upi' || order.paymentMethod === 'cash');
+                const isDeliveryOrd = isKitchenDeliveryOrder(order);
+                const deliveryPlatform = (order.platform || order.orderSource) === 'zomato' ? 'zomato' : 'swiggy';
+                const cleanPlatformId = String(order.platformOrderId || '').trim().replace(/^#/, '');
+                const isCounterPaidOrder = !isDeliveryOrd && order.orderSource === 'cafe-pos' && (order.paymentMethod === 'upi' || order.paymentMethod === 'cash');
 
                 return (
                   <div 
@@ -573,7 +702,17 @@ export default function RestaurantDashboard({
                   >
                     <div className="ticket-top-row">
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                        <span className="ticket-token">Token {order.id}</span>
+                        {isDeliveryOrd && <PlatformLogo platform={deliveryPlatform} size={18} />}
+                        <span className="ticket-token">
+                          {isDeliveryOrd
+                            ? `${deliveryPlatform === 'zomato' ? 'Zomato' : 'Swiggy'} ${order.id}`
+                            : `Token ${order.id}`}
+                        </span>
+                        {isDeliveryOrd && cleanPlatformId && (
+                          <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#57534E' }}>
+                            #{cleanPlatformId}
+                          </span>
+                        )}
                         {isTopOrder && (
                           <span className="badge-new-arrival">
                             <Sparkles size={10} /> NEWEST
@@ -594,15 +733,27 @@ export default function RestaurantDashboard({
                       </div>
                     </div>
 
+                    {isDeliveryOrd && order.customerName && (
+                      <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#57534E', marginBottom: '0.2rem' }}>
+                        Customer: {order.customerName}
+                      </div>
+                    )}
+
                     {/* Items Breakdown */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', margin: '0.25rem 0' }}>
-                      {order.items.map((item, idx) => (
+                      {(order.items || []).map((item, idx) => (
                         <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
                           <span><strong>{item.quantity}x</strong> {item.name}</span>
-                          <span>{restaurant.currency}{item.price * item.quantity}</span>
+                          <span>{restaurant.currency}{(Number(item.price) || 0) * (Number(item.quantity) || 1)}</span>
                         </div>
                       ))}
                     </div>
+
+                    {order.notes && (
+                      <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#9A3412', background: '#FFF7ED', border: '1px solid #FED7AA', borderRadius: '6px', padding: '0.28rem 0.5rem', marginTop: '0.25rem' }}>
+                        Note: {order.notes}
+                      </div>
+                    )}
 
                     {/* Action Button, Bill Button & Total */}
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #E7E2DC', paddingTop: '0.5rem', marginTop: '0.25rem', gap: '0.5rem' }}>
@@ -611,6 +762,11 @@ export default function RestaurantDashboard({
                         {isCounterPaidOrder && (
                           <span className={`ticket-paid-readonly ${order.paymentMethod}`}>
                             {order.paymentMethod === 'upi' ? 'Paid - Online' : 'Paid - Cash'}
+                          </span>
+                        )}
+                        {isDeliveryOrd && (
+                          <span className="ticket-paid-readonly upi">
+                            PREPAID
                           </span>
                         )}
                       </div>
@@ -628,7 +784,7 @@ export default function RestaurantDashboard({
                         {order.status === 'new' && (
                           <button 
                             className="ticket-action-btn"
-                            onClick={() => handleNextStatus(order.id, order.status)}
+                            onClick={() => handleNextStatus(order, order.status)}
                           >
                             Accept & Cook
                           </button>
@@ -637,7 +793,7 @@ export default function RestaurantDashboard({
                           <button 
                             className="ticket-action-btn"
                             style={{ background: '#15803D', color: '#FFFFFF' }}
-                            onClick={() => handleNextStatus(order.id, order.status)}
+                            onClick={() => handleNextStatus(order, order.status)}
                           >
                             Mark Ready
                           </button>
@@ -646,7 +802,7 @@ export default function RestaurantDashboard({
                           <button 
                             className="ticket-action-btn"
                             style={{ background: '#231E1B', color: '#FFFFFF' }}
-                            onClick={() => handleNextStatus(order.id, order.status)}
+                            onClick={() => handleNextStatus(order, order.status)}
                           >
                             Mark Delivered
                           </button>
@@ -658,7 +814,7 @@ export default function RestaurantDashboard({
                             </span>
                             <button 
                               className="ticket-remove-card-btn"
-                              onClick={(e) => handleRemoveCard(order.id, e)}
+                              onClick={(e) => handleRemoveCard(order, e)}
                               title="Remove card from kitchen screen"
                               id={`remove-card-${order.id}`}
                             >
@@ -670,8 +826,8 @@ export default function RestaurantDashboard({
                       </div>
                     </div>
 
-                    {/* Cash / UPI Payment Marking (Only for unpaid / QR orders, not already-paid Counter POS orders) */}
-                    {order.status === 'completed' && !isCounterPaidOrder && (
+                    {/* Cash / UPI Payment Marking (Only for unpaid / QR orders, not already-paid Counter POS or Delivery orders) */}
+                    {order.status === 'completed' && !isCounterPaidOrder && !isDeliveryOrd && (
                       <div className={`ticket-payment-row ${order.paymentMethod ? 'recorded' : 'pending'}`}>
                         <span className="ticket-payment-label">
                           {order.paymentMethod === 'cash' && 'Paid: Cash'}
@@ -711,10 +867,19 @@ export default function RestaurantDashboard({
       {/* Guest Receipt Modal for printing bills */}
       {receiptOrder && (
         <ReceiptModal 
-          order={orders.find(o => o.id === receiptOrder.id) || receiptOrder}
+          order={
+            orders.find(o => o.id === receiptOrder.id) ||
+            deliveryOrders.find(o => o.id === receiptOrder.id) ||
+            receiptOrder
+          }
           restaurant={restaurant}
           onClose={() => setReceiptOrder(null)}
-          onOrderUpdated={() => setOrders(getAllOrders(currentRestaurantId))}
+          onOrderUpdated={() => {
+            setOrders(getAllOrders(currentRestaurantId));
+            if (isDeliveryEnabledOutlet(currentRestaurantId)) {
+              setDeliveryOrders(getLocalDeliveryOrders(currentRestaurantId));
+            }
+          }}
         />
       )}
     </div>

@@ -152,9 +152,14 @@ export default function ReceiptModal({ order, restaurant, onClose, onOrderUpdate
     try {
       const scope = sourceMeta.isDelivery ? 'delivery' : 'counter';
       let msg;
-      if (!sourceMeta.isDelivery && !isPersistentBleConnected()) {
+      if (isWindowsDesktopApp() && !isPersistentBleConnected()) {
+        msg = await printViaWindowsUsb(orderWithPayment, restaurant, (status) => {
+          setBtStatus(status);
+        });
+      }
+      if (!msg && !isPersistentBleConnected()) {
         const bridge = await checkWindowsBridgeHealth(350);
-        const savedLanIp = getSavedEpsonLanIp(restaurant?.id);
+        const savedLanIp = getSavedEpsonLanIp(restaurant?.id, scope);
         if (bridge?.ok && (bridge?.printer || savedLanIp)) {
           msg = await printViaWindowsBridge(orderWithPayment, restaurant, (status) => {
             setBtStatus(status);
