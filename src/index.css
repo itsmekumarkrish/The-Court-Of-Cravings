@@ -101,9 +101,7 @@ select {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: rgba(35, 30, 27, 0.98);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: #231E1B;
   padding: 0.55rem 0.85rem;
   display: flex;
   align-items: center;
@@ -268,9 +266,7 @@ select {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: rgba(251, 249, 246, 0.98);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: #FBF9F6;
   padding: 0.75rem 0.85rem 0.45rem;
   border-bottom: 1px solid var(--color-border);
 }
@@ -712,6 +708,7 @@ select {
   box-shadow: var(--shadow-subtle);
   position: relative;
   align-items: center;
+  contain: layout style;
 }
 
 .dish-item-details {
@@ -8983,6 +8980,7 @@ select {
   box-shadow: 0 3px 10px rgba(28, 25, 23, 0.06);
   display: flex;
   flex-direction: column;
+  contain: layout style;
 }
 
 .pp-card-header {

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { getOutlets, getOutletById, subscribeToCompanyAndOutlets } from '../services/outletService';
 import {
   getMenuOverrides,
@@ -94,6 +94,22 @@ function getSlaTimerMeta(isoStr, nowMs, isDone) {
   return { label, level: 'ok' };
 }
 
+function SlaTimerBadge({ createdAt, isDone }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (isDone) return undefined;
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [isDone]);
+  const sla = getSlaTimerMeta(createdAt, nowMs, isDone);
+  return (
+    <span className={`pp-sla-badge level-${sla.level}`} title="Elapsed preparation SLA timer">
+      <Clock size={11} />
+      <span>{sla.label}</span>
+    </span>
+  );
+}
+
 export default function DeliveryOrderTaking({
   currentRestaurantId = 'mysuru-express'
 }) {
@@ -108,7 +124,6 @@ export default function DeliveryOrderTaking({
   const [boardLayout, setBoardLayout] = useState('grid'); // 'grid' | 'board'
   const [boardPlatformFilter, setBoardPlatformFilter] = useState('all'); // 'all' | 'swiggy' | 'zomato'
   const [boardSearch, setBoardSearch] = useState('');
-  const [nowTick, setNowTick] = useState(() => Date.now());
 
   // Punch Order Form State
   const [platform, setPlatform] = useState('swiggy'); // 'swiggy' | 'zomato'
@@ -224,11 +239,6 @@ export default function DeliveryOrderTaking({
       unsubDelivery();
     };
   }, [currentRestaurantId]);
-
-  useEffect(() => {
-    const timer = setInterval(() => setNowTick(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return undefined;
@@ -446,7 +456,7 @@ export default function DeliveryOrderTaking({
     setTimeout(() => setBoardToast(''), 3200);
   };
 
-  const updateQuantity = (dishId, delta) => {
+  const updateQuantity = useCallback((dishId, delta) => {
     setCart(prev => {
       const next = (prev[dishId] || 0) + delta;
       if (next <= 0) {
@@ -456,7 +466,7 @@ export default function DeliveryOrderTaking({
       }
       return { ...prev, [dishId]: next };
     });
-  };
+  }, []);
 
   const autoPrintEnabled =
     autoPrintPref.outletId === restaurant.id
@@ -795,7 +805,6 @@ export default function DeliveryOrderTaking({
   const renderPetpoojaCard = (ord) => {
     const isSwiggyOrd = (ord.platform || ord.orderSource) === 'swiggy';
     const isDone = ord.status === 'completed' || ord.status === 'cancelled';
-    const sla = getSlaTimerMeta(ord.createdAt, nowTick, isDone);
     const createdClock = ord.createdAt
       ? new Date(ord.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
       : '';
@@ -816,10 +825,7 @@ export default function DeliveryOrderTaking({
             </strong>
           </div>
 
-          <span className={`pp-sla-badge level-${sla.level}`} title="Elapsed preparation SLA timer">
-            <Clock size={11} />
-            <span>{sla.label}</span>
-          </span>
+          <SlaTimerBadge createdAt={ord.createdAt} isDone={isDone} />
         </header>
 
         {/* Customer + Token + Prepaid Meta Strip */}

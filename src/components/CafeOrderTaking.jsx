@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { placeOrder, subscribeToPendingOfflineSync } from '../services/orderService';
 import { getOutlets, getOutletById, canRoleAccessView, subscribeToCompanyAndOutlets } from '../services/outletService';
 import {
@@ -420,7 +420,7 @@ export default function CafeOrderTaking({
   const discountAmount = Math.min(grossBillTotal, Math.round(rawDiscountAmount));
   const finalBillTotal = Math.max(0, grossBillTotal - discountAmount);
 
-  const updateQuantity = (dishId, delta) => {
+  const updateQuantity = useCallback((dishId, delta) => {
     setCart(prev => {
       const next = (prev[dishId] || 0) + delta;
       if (next <= 0) {
@@ -430,7 +430,7 @@ export default function CafeOrderTaking({
       }
       return { ...prev, [dishId]: next };
     });
-  };
+  }, []);
 
   const handleToggleBlePrinter = async () => {
     if (isPersistentBleConnected()) {

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import confetti from 'canvas-confetti';
 import { placeOrder } from '../services/orderService';
 import { getOutlets, getOutletById, subscribeToCompanyAndOutlets } from '../services/outletService';
@@ -127,7 +127,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
     }, 0);
   }, [cart, rawDishes]);
 
-  const updateQuantity = (dishId, delta) => {
+  const updateQuantity = useCallback((dishId, delta) => {
     setCart(prev => {
       const current = prev[dishId] || 0;
       const next = current + delta;
@@ -138,7 +138,7 @@ export default function CustomerMenu({ restaurantId = 'court-diyanvi', onOpenSta
       }
       return { ...prev, [dishId]: next };
     });
-  };
+  }, []);
 
   const handleConfirmOrder = () => {
     if (totalItemsCount === 0) return;

@@ -12,7 +12,7 @@ const FALLBACK_DISH_IMG = '/images/food/court-diyanvi_the_court_of_cravings.jpg'
 /**
  * Shared menu dish card supporting compact horizontal List view and photo-first Grid view.
  */
-export default function MenuDishCard({
+function MenuDishCard({
   dish,
   currency = '₹',
   qty = 0,
@@ -118,3 +118,5 @@ export default function MenuDishCard({
     </div>
   );
 }
+
+export default React.memo(MenuDishCard);
