@@ -87,11 +87,26 @@ scanTabBtn.addEventListener('click', () => {
         setFeedback('Open a logged-in Swiggy or Zomato Partner tab first (refresh once after installing extension).', 'error');
         return;
       }
+      if (Array.isArray(res.orders) && res.orders.length > 0) {
+        const bgRes = await sendBgMessage({ type: 'CAPTURE_ORDERS', orders: res.orders });
+        await refreshStatus();
+        if (!bgRes?.ok) {
+          setFeedback(bgRes?.error || 'Could not sync scanned orders.', 'error');
+          return;
+        }
+        const added = bgRes.synced?.length || 0;
+        const updated = bgRes.statusUpdatedCount || 0;
+        setFeedback(
+          added > 0 || updated > 0
+            ? `Synced ${added} new order(s) and ${updated} status update(s) from ${res.platform}!`
+            : `Checked ${res.detectedCount} order(s) on ${res.platform} — already up to date.`,
+          'success'
+        );
+        return;
+      }
       await refreshStatus();
       setFeedback(
-        res.detectedCount > 0
-          ? `Found ${res.detectedCount} active order(s) on ${res.platform}. Synced new ones!`
-          : `No active order cards detected yet on ${res.platform || 'this page'}.`,
+        `No active order cards detected yet on ${res.platform || 'this page'}.`,
         'success'
       );
     });

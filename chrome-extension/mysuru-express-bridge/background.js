@@ -162,6 +162,7 @@ async function syncOrdersToFirebase(incomingOrders, { allowDuplicateTest = false
   const existingCloudOrders = await fetchCloudDeliveryOrders(rtdbBaseUrl, outletId);
   const workingList = [...existingCloudOrders];
   const synced = [];
+  let lastStatusUpdateLabel = '';
 
   for (const rawOrd of candidates) {
     const normPlatform = normalizePlatform(rawOrd.platform);
@@ -186,6 +187,7 @@ async function syncOrdersToFirebase(incomingOrders, { allowDuplicateTest = false
           await patchOrderStatusInCloud(rtdbBaseUrl, outletId, existingOrder.id, incomingStatus);
           existingOrder.status = incomingStatus;
           statusUpdatedCount += 1;
+          lastStatusUpdateLabel = `${normPlatform.toUpperCase()} #${existingOrder.id} → ${incomingStatus.toUpperCase()}`;
         }
         nextSeen[seenKey] = {
           status: existingOrder.status || incomingStatus,
@@ -246,6 +248,14 @@ async function syncOrdersToFirebase(incomingOrders, { allowDuplicateTest = false
     nextStats.capturedToday = (nextStats.capturedToday || 0) + synced.length;
     nextStats.lastSyncAt = new Date().toISOString();
     nextStats.lastOrderSummary = `${latest.platform.toUpperCase()} #${latest.id} (₹${latest.totalAmount})`;
+    nextStats.lastError = '';
+  } else if (statusUpdatedCount > 0 && lastStatusUpdateLabel) {
+    nextStats.lastSyncAt = new Date().toISOString();
+    nextStats.lastOrderSummary = lastStatusUpdateLabel;
+    nextStats.lastError = '';
+  } else if (seenDirty && (!nextStats.lastOrderSummary || nextStats.lastOrderSummary === 'Waiting...')) {
+    nextStats.lastSyncAt = new Date().toISOString();
+    nextStats.lastOrderSummary = 'Connected • Orders synced';
     nextStats.lastError = '';
   }
 

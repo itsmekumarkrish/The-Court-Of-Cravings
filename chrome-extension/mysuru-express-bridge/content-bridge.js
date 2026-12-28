@@ -24,24 +24,54 @@
     return '';
   }
 
+  function parseRgbColor(colorStr) {
+    const m = String(colorStr || '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+    if (!m) return null;
+    const alpha = m[4] === undefined ? 1 : Number(m[4]);
+    return {
+      r: Number(m[1]),
+      g: Number(m[2]),
+      b: Number(m[3]),
+      a: Number.isFinite(alpha) ? alpha : 1
+    };
+  }
+
+  function colorLuminance(rgb) {
+    if (!rgb) return 255;
+    return 0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b;
+  }
+
   function detectActiveTabStatusHint() {
-    const tabs = document.querySelectorAll('button, [role="tab"], a, div');
+    const tabs = Array.from(document.querySelectorAll('button, [role="tab"], a, div, span'));
+    const tabMatches = [];
     for (let i = 0; i < tabs.length; i += 1) {
       const el = tabs[i];
       const txt = (el.innerText || '').trim();
       if (!txt || txt.length > 35) continue;
-      const m = txt.match(/^(Preparing|Ready|Picked\s*up|New|Dispatched|Cancelled)\s*\(\s*\d+\s*\)$/i);
+      const m = txt.match(/^(Preparing|Ready|Picked\s*up|New|Dispatched|Cancelled)(?:\s*\(\s*\d+\s*\))?$/i);
       if (!m) continue;
+      const status = mapRawStatusToLifecycle(m[1]);
+      if (!status) continue;
+
       const cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
-      const isSelected =
-        el.getAttribute('aria-selected') === 'true' ||
-        /active|selected/i.test(el.className || '') ||
-        (cs && cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'rgb(255, 255, 255)');
-      if (isSelected) {
-        return mapRawStatusToLifecycle(m[1]);
+      const bg = cs ? parseRgbColor(cs.backgroundColor) : null;
+      const fg = cs ? parseRgbColor(cs.color) : null;
+      const hasOpaqueBg = Boolean(bg && bg.a > 0.2);
+      const isDarkBg = hasOpaqueBg && colorLuminance(bg) < 185;
+      const isLightText = Boolean(fg && fg.a > 0.2 && colorLuminance(fg) > 190);
+      const hasSelectedAttr = el.getAttribute('aria-selected') === 'true' || /\b(active|selected)\b/i.test(String(el.className || ''));
+
+      let score = 0;
+      if (isDarkBg) score += 4;
+      if (isLightText) score += 3;
+      if (hasSelectedAttr) score += 2;
+      if (score > 0) {
+        tabMatches.push({ status, score, hasCount: /\(\s*\d+\s*\)/.test(txt) });
       }
     }
-    return '';
+    if (tabMatches.length === 0) return '';
+    tabMatches.sort((a, b) => (b.score - a.score) || (Number(b.hasCount) - Number(a.hasCount)));
+    return tabMatches[0].status;
   }
 
   function detectPlatform() {
