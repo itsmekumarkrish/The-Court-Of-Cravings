@@ -77,9 +77,9 @@
   function isLikelyOrderObject(obj) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
     const hasId = Boolean(
-      obj.order_id || obj.orderId || obj.display_id || obj.displayId || obj.order_number || obj.orderNumber || obj.tab_id || obj.tabId
+      obj.order_id || obj.orderId || obj.display_id || obj.displayId || obj.order_number || obj.orderNumber || obj.tab_id || obj.tabId || obj.short_id || obj.shortId || obj.reference_id || obj.referenceId
     );
-    const rawItems = obj.items || obj.order_items || obj.orderItems || obj.dishes || obj.cart_items || obj.cartItems || obj.order_dishes || obj.orderDishes;
+    const rawItems = obj.items || obj.order_items || obj.orderItems || obj.dishes || obj.cart_items || obj.cartItems || obj.order_dishes || obj.orderDishes || obj.menu_items || obj.menuItems;
     return hasId && Array.isArray(rawItems) && rawItems.length > 0;
   }
 
@@ -90,7 +90,7 @@
 
     while (queue.length > 0 && found.length < 25) {
       const { node, depth } = queue.shift();
-      if (!node || typeof node !== 'object' || depth > 7) continue;
+      if (!node || typeof node !== 'object' || depth > 11) continue;
       if (visited.has(node)) continue;
       visited.add(node);
 
@@ -114,10 +114,10 @@
         }
 
         const rawId = String(
-          node.display_id || node.displayId || node.order_id || node.orderId || node.order_number || node.orderNumber || node.tab_id || node.tabId || ''
+          node.display_id || node.displayId || node.short_id || node.shortId || node.order_id || node.orderId || node.order_number || node.orderNumber || node.tab_id || node.tabId || ''
         ).trim();
         const items = normalizeItemList(
-          node.items || node.order_items || node.orderItems || node.dishes || node.cart_items || node.cartItems || node.order_dishes || node.orderDishes
+          node.items || node.order_items || node.orderItems || node.dishes || node.cart_items || node.cartItems || node.order_dishes || node.orderDishes || node.menu_items || node.menuItems
         );
         if (!rawId || items.length === 0) continue;
 
@@ -226,27 +226,47 @@
     const candidates = document.querySelectorAll(selectors.join(','));
     candidates.forEach((el) => {
       const text = (el.innerText || '').trim();
-      if (!text || text.length < 20 || text.length > 900) return;
-      if (IGNORED_STATUS_RE.test(text) && !/\b(new|accept|incoming|preparing|ready)\b/i.test(text)) return;
+      if (!text || text.length < 20 || text.length > 2200) return;
+      if (IGNORED_STATUS_RE.test(text) && !/\b(new|accept|incoming|preparing|order ready)\b/i.test(text)) return;
 
-      const idMatch = text.match(/(?:Order\s*)?(?:ID|#)\s*[:#]?\s*(\d{5,14})/i);
+      // Support both 4-digit Zomato tab IDs ("ID: 0761") and longer 5-14 digit order IDs
+      const idMatch = text.match(/(?:Order\s*)?(?:ID|#)\s*[:#]?\s*(\d{4,14})/i);
       if (!idMatch) return;
       const platformOrderId = idMatch[1];
       if (seenIdsInDom.has(platformOrderId)) return;
 
       // Ensure we picked an individual card rather than a wrapper containing multiple orders
-      const distinctIds = new Set(Array.from(text.matchAll(/(?:Order\s*)?(?:ID|#)\s*[:#]?\s*(\d{5,14})/gi)).map(m => m[1]));
+      const distinctIds = new Set(Array.from(text.matchAll(/(?:Order\s*)?(?:ID|#)\s*[:#]?\s*(\d{4,14})/gi)).map(m => m[1]));
       if (distinctIds.size > 1) return;
 
       const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
       const items = parseDomItemsFromLines(lines);
       if (items.length === 0) return;
 
+      let customerName = '';
       const byMatch = text.match(/(?:Name\s*:\s*|\bBy\s+)([A-Za-z][A-Za-z\s.]{1,40})/m);
-      const customerName = byMatch ? byMatch[1].trim() : '';
+      if (byMatch) {
+        customerName = byMatch[1].trim();
+      } else {
+        for (let i = 1; i < lines.length; i += 1) {
+          if (/^(?:\d+(?:st|nd|rd|th)\s+order|Placed\s*:)/i.test(lines[i])) {
+            const prev = lines[i - 1].replace(/[▸▶►>]+$/g, '').trim();
+            if (
+              prev &&
+              prev.length >= 2 &&
+              prev.length <= 42 &&
+              /[A-Za-z]{2,}/.test(prev) &&
+              !/^(?:KOT|ORDER|ZOMATO|SWIGGY|PAID|Call|ID\s*:)/i.test(prev)
+            ) {
+              customerName = prev;
+              break;
+            }
+          }
+        }
+      }
 
       const fallbackSum = items.reduce((s, it) => s + it.price * it.quantity, 0);
-      const totalMatch = text.match(/(?:Total(?:\s+Bill)?|Payable|Grand\s*Total|Net\s*Amount)[^\n0-9]{0,20}(?:₹|Rs\.?)\s*(\d+(?:,\d+)*(?:\.\d+)?)/i);
+      const totalMatch = text.match(/(?:Total(?:\s+Bill)?|Payable|Grand\s*Total|Net\s*Amount)[\s\S]{0,24}?(?:₹|Rs\.?)\s*(\d+(?:,\d+)*(?:\.\d+)?)/i);
       let totalAmount = totalMatch ? Math.round(toNumber(totalMatch[1], fallbackSum)) : 0;
       if (totalAmount <= 0) {
         const standaloneMatches = Array.from(text.matchAll(/^\s*(?:₹|Rs\.?)\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$/gim));
@@ -361,20 +381,20 @@
       if (/(?:ID\s*:|Total\s*Bill|Subtotal|Taxes|In\s*Stock|Out\s*of\s*Stock)/i.test(text) && text.length > 180) return;
 
       const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-      if (lines.length < 2 || lines.length > 6) return;
+      if (lines.length < 2 || lines.length > 8) return;
 
       // Look for a dish name line (not purely numeric/price/status) paired with a price line
       let dishName = '';
       let dishPrice = 0;
       for (let i = 0; i < lines.length; i += 1) {
         const line = lines[i];
-        const sameLine = line.match(/^([A-Za-z][A-Za-z0-9\s()\/&+\-,.]{1,75}?)\s+(?:₹|Rs\.?)\s*(\d+(?:\.\d+)?)$/);
+        const sameLine = line.match(/^([A-Za-z][A-Za-z0-9\s()\/&+\-,.]{1,75}?)\s*(?:₹|Rs\.?)\s*(\d+(?:\.\d+)?)(?:\s*\|\s*.*)?$/);
         if (sameLine) {
           dishName = sameLine[1].trim();
           dishPrice = Math.round(toNumber(sameLine[2], 0));
           break;
         }
-        const priceOnly = line.match(/^(?:₹|Rs\.?)\s*(\d+(?:\.\d+)?)$/);
+        const priceOnly = line.match(/^(?:₹|Rs\.?)\s*(\d+(?:\.\d+)?)(?:\s*\|\s*.*)?$/);
         if (priceOnly && !dishPrice) {
           dishPrice = Math.round(toNumber(priceOnly[1], 0));
           continue;
@@ -382,8 +402,8 @@
         if (
           !dishName &&
           /[A-Za-z]{2,}/.test(line) &&
-          !/^(?:veg|non-veg|egg|recommended|bestseller|add|edit|in stock|out of stock|menu|orders|all items)$/i.test(line) &&
-          !/^\d+\s*items?$/i.test(line)
+          !/^(?:veg|non-veg|egg|recommended|bestseller|add|edit|in stock|out of stock|menu|orders|all items|customisable|timings applied)$/i.test(line) &&
+          !/^\d+\s*(?:items?|media rejected.*)$/i.test(line)
         ) {
           dishName = line;
         }
