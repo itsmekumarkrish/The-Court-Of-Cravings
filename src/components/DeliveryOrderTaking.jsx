@@ -1365,10 +1365,11 @@ export default function DeliveryOrderTaking({
                   </div>
 
                   <MenuViewToggle
-                    viewMode={viewMode}
+                    viewMode={effectiveViewMode}
                     onChange={handleSetViewMode}
-                    showDensityOptions={!isMobileViewport}
                     idPrefix="delivery"
+                    showGrid8
+                    hideGrid8={isMobileViewport}
                   />
                 </div>
 
