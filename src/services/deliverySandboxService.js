@@ -214,6 +214,57 @@ export function getOrderPaymentLabel(order) {
   return 'UNMARKED';
 }
 
+const migratingBareKeysInFlight = new Set();
+
+/**
+ * Safeguard against older Chrome extensions overwriting past-day bare token keys (ZOM-01..):
+ * Moves any strictly past-day record stored under a bare key into YYYY-MM-DD_<id> before
+ * a new day's token can overwrite it.
+ */
+export async function archivePastDayBareDeliveryKeys(outletId = 'mysuru-express', ordersList = []) {
+  if (!Array.isArray(ordersList) || ordersList.length === 0) return 0;
+  const todayKey = getLocalDateKey(new Date());
+  const existingKeys = new Set(ordersList.map(o => String(o?._fbKey || o?.id || '').trim()).filter(Boolean));
+  const pathBase = getOrdersRtdbPath(outletId);
+  let migratedCount = 0;
+
+  for (const ord of ordersList) {
+    const oldKey = String(ord?._fbKey || '').trim();
+    if (!oldKey || /^\d{4}-\d{2}-\d{2}_/.test(oldKey) || !ord?.createdAt) continue;
+    const ordDateKey = getLocalDateKey(ord.createdAt);
+    if (!ordDateKey || ordDateKey >= todayKey) continue;
+
+    const flightKey = `${outletId}:${oldKey}`;
+    if (migratingBareKeysInFlight.has(flightKey)) continue;
+    migratingBareKeysInFlight.add(flightKey);
+
+    try {
+      let targetKey = `${ordDateKey}_${ord.id || oldKey}`;
+      if (existingKeys.has(targetKey)) {
+        targetKey = `${targetKey}_${Date.now().toString(36)}`;
+      }
+      const nextPayload = sanitizeForRtdb({ ...ord, _fbKey: targetKey });
+      const putUrl = `https://court-of-cravings-default-rtdb.firebaseio.com/${pathBase}/${encodeURIComponent(targetKey)}.json`;
+      const putResp = await fetch(putUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nextPayload)
+      });
+      if (putResp.ok) {
+        existingKeys.add(targetKey);
+        const delUrl = `https://court-of-cravings-default-rtdb.firebaseio.com/${pathBase}/${encodeURIComponent(oldKey)}.json`;
+        await fetch(delUrl, { method: 'DELETE' }).catch(() => {});
+        migratedCount += 1;
+      }
+    } catch {
+      // Non-fatal; retry on next snapshot
+    } finally {
+      migratingBareKeysInFlight.delete(flightKey);
+    }
+  }
+  return migratedCount;
+}
+
 export async function syncDeliveryOrdersFromCloud(outletId = 'mysuru-express') {
   const path = getOrdersRtdbPath(outletId);
   try {
@@ -237,6 +288,7 @@ export async function syncDeliveryOrdersFromCloud(outletId = 'mysuru-express') {
         )
       : [];
     writeOrdersCacheOnly(list, outletId);
+    archivePastDayBareDeliveryKeys(outletId, list).catch(() => {});
     return list;
   } catch (err) {
     console.warn('Could not sync delivery orders from Firebase RTDB:', err?.message || err);
@@ -774,6 +826,7 @@ export function subscribeToLocalDelivery(outletId, onUpdate) {
             )
           : [];
         writeOrdersCacheOnly(remoteList, outletId);
+        archivePastDayBareDeliveryKeys(outletId, remoteList).catch(() => {});
         onUpdate({
           orders: remoteList,
           priceMap: getLocalDeliveryPriceMap(outletId),
