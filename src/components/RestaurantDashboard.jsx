@@ -445,7 +445,7 @@ export default function RestaurantDashboard({
     else if (currentStatus === 'ready') nextStatus = 'completed';
 
     if (isKitchenDeliveryOrder(order)) {
-      updateLocalDeliveryOrderStatus(order.id, nextStatus, currentRestaurantId);
+      updateLocalDeliveryOrderStatus(order, nextStatus, currentRestaurantId);
       setDeliveryOrders(getLocalDeliveryOrders(currentRestaurantId));
       return;
     }
@@ -696,7 +696,7 @@ export default function RestaurantDashboard({
 
                 return (
                   <div 
-                    key={order.id} 
+                    key={order._fbKey || `${order.id}-${order.createdAt || index}`} 
                     className={`order-ticket ${order.status} ${isTopOrder ? 'latest-arrival' : ''}`}
                     id={`order-ticket-${order.id}`}
                   >

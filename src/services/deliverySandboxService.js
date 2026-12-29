@@ -230,7 +230,11 @@ export async function syncDeliveryOrdersFromCloud(outletId = 'mysuru-express') {
       val = await restResp.json();
     }
     const list = val && typeof val === 'object'
-      ? sortDeliveryOrdersNewest(Object.values(val).filter(Boolean))
+      ? sortDeliveryOrdersNewest(
+          Object.entries(val)
+            .map(([fbKey, item]) => (item && typeof item === 'object' ? { ...item, _fbKey: item._fbKey || fbKey } : null))
+            .filter(Boolean)
+        )
       : [];
     writeOrdersCacheOnly(list, outletId);
     return list;
@@ -321,12 +325,15 @@ export function placeLocalDeliveryOrder({
   const normPlatform = normalizeDeliveryPlatform(platform);
   const existing = getLocalDeliveryOrders(restaurantId);
   const tokenId = getNextPlatformToken(normPlatform, existing);
+  const todayKey = getLocalDateKey(new Date());
+  const fbKey = `${todayKey}_${tokenId}_${Date.now().toString(36)}`;
   const cleanSubtotal = subtotalAmount !== null && subtotalAmount !== undefined
     ? Number(subtotalAmount)
     : Number(totalAmount);
 
   const newOrder = {
     id: tokenId,
+    _fbKey: fbKey,
     restaurantId,
     platform: normPlatform,
     orderSource: normPlatform,
@@ -352,7 +359,7 @@ export function placeLocalDeliveryOrder({
 
   saveLocalDeliveryOrders([newOrder, ...existing], restaurantId);
   try {
-    set(ref(rtdb, `${getOrdersRtdbPath(restaurantId)}/${tokenId}`), sanitizeForRtdb(newOrder)).catch((err) => {
+    set(ref(rtdb, `${getOrdersRtdbPath(restaurantId)}/${fbKey}`), sanitizeForRtdb(newOrder)).catch((err) => {
       console.warn('Could not sync delivery order to Firebase RTDB:', err?.message || err);
     });
   } catch (err) {
@@ -458,14 +465,33 @@ export function seedSampleDeliveryOrders(outletId = 'mysuru-express') {
   return merged;
 }
 
-export function updateLocalDeliveryOrderStatus(orderId, nextStatus, outletId = 'mysuru-express') {
+function resolveDeliveryOrderTarget(orderOrId, existing = []) {
+  if (orderOrId && typeof orderOrId === 'object') {
+    const fbKey = String(orderOrId._fbKey || orderOrId.id || '').trim();
+    const id = String(orderOrId.id || fbKey).trim();
+    return { fbKey, id };
+  }
+  const clean = String(orderOrId || '').trim();
+  const match = existing.find(o => o && (o._fbKey === clean || o.id === clean));
+  return {
+    fbKey: String(match?._fbKey || match?.id || clean).trim(),
+    id: String(match?.id || clean).trim()
+  };
+}
+
+export function updateLocalDeliveryOrderStatus(orderOrId, nextStatus, outletId = 'mysuru-express') {
   const existing = getLocalDeliveryOrders(outletId);
+  const { fbKey, id: targetId } = resolveDeliveryOrderTarget(orderOrId, existing);
+  if (!fbKey) return;
   const updatedAt = new Date().toISOString();
-  const updated = existing.map(o => (
-    o.id === orderId ? { ...o, status: nextStatus, updatedAt } : o
-  ));
+  const updated = existing.map(o => {
+    const rowKey = String(o?._fbKey || o?.id || '').trim();
+    return rowKey === fbKey || (!o?._fbKey && o?.id === targetId)
+      ? { ...o, status: nextStatus, updatedAt }
+      : o;
+  });
   saveLocalDeliveryOrders(updated, outletId);
-  const path = `${getOrdersRtdbPath(outletId)}/${orderId}`;
+  const path = `${getOrdersRtdbPath(outletId)}/${fbKey}`;
   const patchPayload = { status: nextStatus, updatedAt };
   const patchViaRest = () => {
     fetch(`https://court-of-cravings-default-rtdb.firebaseio.com/${path}.json`, {
@@ -488,12 +514,17 @@ export function updateLocalDeliveryOrderStatus(orderId, nextStatus, outletId = '
   }
 }
 
-export function deleteLocalDeliveryOrder(orderId, outletId = 'mysuru-express') {
+export function deleteLocalDeliveryOrder(orderOrId, outletId = 'mysuru-express') {
   const existing = getLocalDeliveryOrders(outletId);
-  const filtered = existing.filter(o => o.id !== orderId);
+  const { fbKey, id: targetId } = resolveDeliveryOrderTarget(orderOrId, existing);
+  if (!fbKey) return;
+  const filtered = existing.filter(o => {
+    const rowKey = String(o?._fbKey || o?.id || '').trim();
+    return rowKey !== fbKey && (Boolean(o?._fbKey) || o?.id !== targetId);
+  });
   saveLocalDeliveryOrders(filtered, outletId);
   try {
-    remove(ref(rtdb, `${getOrdersRtdbPath(outletId)}/${orderId}`)).catch(() => {});
+    remove(ref(rtdb, `${getOrdersRtdbPath(outletId)}/${fbKey}`)).catch(() => {});
   } catch {
     // Ignore Firebase delete error
   }
@@ -510,14 +541,32 @@ export function clearLocalDeliveryOrders(outletId = 'mysuru-express') {
 
 export function clearCompletedDeliveryOrders(outletId = 'mysuru-express') {
   const existing = getLocalDeliveryOrders(outletId);
-  const completedIds = existing.filter(o => o.status === 'completed').map(o => o.id).filter(Boolean);
-  const activeOnly = existing.filter(o => o.status !== 'completed');
-  saveLocalDeliveryOrders(activeOnly, outletId);
-  completedIds.forEach(id => {
+  const updatedAt = new Date().toISOString();
+  const clearedTargets = existing
+    .filter(o => o && o.status === 'completed' && !o.clearedFromBoard)
+    .map(o => String(o._fbKey || o.id || '').trim())
+    .filter(Boolean);
+  if (clearedTargets.length === 0) return;
+
+  // Archive from active Order Hub board ONLY — never delete completed orders from Firebase Reports/Statement
+  const updated = existing.map(o => (
+    o && o.status === 'completed'
+      ? { ...o, clearedFromBoard: true, updatedAt }
+      : o
+  ));
+  saveLocalDeliveryOrders(updated, outletId);
+  clearedTargets.forEach((fbKey) => {
+    const path = `${getOrdersRtdbPath(outletId)}/${fbKey}`;
     try {
-      remove(ref(rtdb, `${getOrdersRtdbPath(outletId)}/${id}`)).catch(() => {});
+      update(ref(rtdb, path), { clearedFromBoard: true, updatedAt }).catch(() => {
+        fetch(`https://court-of-cravings-default-rtdb.firebaseio.com/${path}.json`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clearedFromBoard: true, updatedAt })
+        }).catch(() => {});
+      });
     } catch {
-      // Ignore Firebase remove error
+      // Ignore Firebase archive error
     }
   });
 }
@@ -718,7 +767,11 @@ export function subscribeToLocalDelivery(outletId, onUpdate) {
       (snapshot) => {
         const val = snapshot.val();
         const remoteList = val && typeof val === 'object'
-          ? sortDeliveryOrdersNewest(Object.values(val).filter(Boolean))
+          ? sortDeliveryOrdersNewest(
+              Object.entries(val)
+                .map(([fbKey, item]) => (item && typeof item === 'object' ? { ...item, _fbKey: item._fbKey || fbKey } : null))
+                .filter(Boolean)
+            )
           : [];
         writeOrdersCacheOnly(remoteList, outletId);
         onUpdate({

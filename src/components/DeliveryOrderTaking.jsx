@@ -407,6 +407,7 @@ export default function DeliveryOrderTaking({
   const filteredBoardOrders = useMemo(() => {
     const q = boardSearch.trim().toLowerCase();
     return deliveryOrders.filter(ord => {
+      if (ord.clearedFromBoard) return false;
       const ordPlatform = (ord.platform || ord.orderSource || 'swiggy').toLowerCase();
       if (boardPlatformFilter !== 'all' && ordPlatform !== boardPlatformFilter) return false;
       if (!q) return true;
@@ -713,7 +714,7 @@ export default function DeliveryOrderTaking({
   };
 
   const handleAcceptAndPrintNewOrder = async (ord) => {
-    updateLocalDeliveryOrderStatus(ord.id, 'preparing', restaurant.id);
+    updateLocalDeliveryOrderStatus(ord, 'preparing', restaurant.id);
     if (autoPrintEnabled && claimDeliveryOrderAutoPrint(restaurant.id, ord)) {
       await triggerAutomaticPrint({ ...ord, status: 'preparing' }, { toastOnly: true });
     } else {
@@ -814,7 +815,7 @@ export default function DeliveryOrderTaking({
 
     return (
       <article
-        key={ord.id}
+        key={ord._fbKey || getDeliveryOrderSignatureKey(ord) || ord.id}
         className={`pp-order-card ${isSwiggyOrd ? 'swiggy' : 'zomato'} status-${ord.status || 'preparing'}`}
         data-order-id={ord.id}
       >
@@ -876,7 +877,7 @@ export default function DeliveryOrderTaking({
               <>
                 <button
                   type="button"
-                  onClick={() => updateLocalDeliveryOrderStatus(ord.id, 'cancelled', restaurant.id)}
+                  onClick={() => updateLocalDeliveryOrderStatus(ord, 'cancelled', restaurant.id)}
                   className="pp-btn reject"
                   title="Reject / Cancel order"
                 >
@@ -916,7 +917,7 @@ export default function DeliveryOrderTaking({
                   {(ord.status === 'completed' || ord.status === 'cancelled') && (
                     <button
                       type="button"
-                      onClick={() => deleteLocalDeliveryOrder(ord.id, restaurant.id)}
+                      onClick={() => deleteLocalDeliveryOrder(ord, restaurant.id)}
                       className="pp-icon-btn danger"
                       title="Delete order"
                     >
@@ -928,7 +929,7 @@ export default function DeliveryOrderTaking({
                 {(!ord.status || ord.status === 'preparing') && (
                   <button
                     type="button"
-                    onClick={() => updateLocalDeliveryOrderStatus(ord.id, 'ready', restaurant.id)}
+                    onClick={() => updateLocalDeliveryOrderStatus(ord, 'ready', restaurant.id)}
                     className="pp-btn ready"
                   >
                     <span>Food Ready</span>
@@ -939,7 +940,7 @@ export default function DeliveryOrderTaking({
                 {ord.status === 'ready' && (
                   <button
                     type="button"
-                    onClick={() => updateLocalDeliveryOrderStatus(ord.id, 'completed', restaurant.id)}
+                    onClick={() => updateLocalDeliveryOrderStatus(ord, 'completed', restaurant.id)}
                     className="pp-btn dispatch"
                   >
                     <PackageCheck size={13} />

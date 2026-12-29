@@ -69,11 +69,14 @@ async function fetchCloudDeliveryOrders(rtdbBaseUrl, outletId) {
   }
   const val = await resp.json();
   if (!val || typeof val !== 'object') return [];
-  return Object.values(val).filter(Boolean);
+  return Object.entries(val)
+    .map(([fbKey, item]) => (item && typeof item === 'object' ? { ...item, _fbKey: item._fbKey || fbKey } : null))
+    .filter(Boolean);
 }
 
 async function writeOrderToCloud(rtdbBaseUrl, outletId, orderObj) {
-  const url = `${rtdbBaseUrl}/orders/delivery/${encodeURIComponent(outletId)}/${encodeURIComponent(orderObj.id)}.json`;
+  const key = orderObj._fbKey || orderObj.id;
+  const url = `${rtdbBaseUrl}/orders/delivery/${encodeURIComponent(outletId)}/${encodeURIComponent(key)}.json`;
   const resp = await fetch(url, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -85,8 +88,8 @@ async function writeOrderToCloud(rtdbBaseUrl, outletId, orderObj) {
   return orderObj;
 }
 
-async function patchOrderStatusInCloud(rtdbBaseUrl, outletId, orderId, nextStatus) {
-  const url = `${rtdbBaseUrl}/orders/delivery/${encodeURIComponent(outletId)}/${encodeURIComponent(orderId)}.json`;
+async function patchOrderStatusInCloud(rtdbBaseUrl, outletId, fbKeyOrId, nextStatus) {
+  const url = `${rtdbBaseUrl}/orders/delivery/${encodeURIComponent(outletId)}/${encodeURIComponent(fbKeyOrId)}.json`;
   const resp = await fetch(url, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -163,6 +166,28 @@ async function syncOrdersToFirebase(incomingOrders, { allowDuplicateTest = false
   const workingList = [...existingCloudOrders];
   const synced = [];
   let lastStatusUpdateLabel = '';
+  const todayKey = getLocalDateKey(new Date());
+
+  const isSamePlatformOrder = (existing, normPlatform, platOrdId, incomingTotal = 0) => {
+    if (!existing) return false;
+    if (normalizePlatform(existing.platform || existing.orderSource) !== normPlatform) return false;
+    const exId = String(existing.platformOrderId || '').trim();
+    if (!exId) return false;
+    if (exId === platOrdId) return true;
+    // Match Zomato 4-digit DOM display ID (e.g. "2650") against full 10-digit API ID (e.g. "9009462650") on the same day
+    if (existing.createdAt && getLocalDateKey(existing.createdAt) === todayKey) {
+      const shortId = exId.length < platOrdId.length ? exId : platOrdId;
+      const longId = exId.length < platOrdId.length ? platOrdId : exId;
+      if (shortId.length === 4 && longId.length >= 8 && longId.endsWith(shortId)) {
+        const exTotal = Number(existing.totalAmount) || 0;
+        const incTotal = Number(incomingTotal) || 0;
+        if (!exTotal || !incTotal || Math.abs(exTotal - incTotal) <= 1) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
 
   for (const rawOrd of candidates) {
     const normPlatform = normalizePlatform(rawOrd.platform);
@@ -171,10 +196,8 @@ async function syncOrdersToFirebase(incomingOrders, { allowDuplicateTest = false
     const incomingStatus = String(rawOrd.platformStatus || 'new').toLowerCase();
 
     if (!allowDuplicateTest) {
-      const existingOrder = workingList.find(
-        (existing) =>
-          normalizePlatform(existing.platform || existing.orderSource) === normPlatform &&
-          String(existing.platformOrderId || '').trim() === platOrdId
+      const existingOrder = workingList.find((existing) =>
+        isSamePlatformOrder(existing, normPlatform, platOrdId, rawOrd.totalAmount)
       );
       if (existingOrder) {
         const curRank = STATUS_PROGRESSION_RANK[existingOrder.status || 'new'] || 1;
@@ -184,7 +207,7 @@ async function syncOrdersToFirebase(incomingOrders, { allowDuplicateTest = false
           nextRank > curRank &&
           existingOrder.status !== 'completed'
         ) {
-          await patchOrderStatusInCloud(rtdbBaseUrl, outletId, existingOrder.id, incomingStatus);
+          await patchOrderStatusInCloud(rtdbBaseUrl, outletId, existingOrder._fbKey || existingOrder.id, incomingStatus);
           existingOrder.status = incomingStatus;
           statusUpdatedCount += 1;
           lastStatusUpdateLabel = `${normPlatform.toUpperCase()} #${existingOrder.id} → ${incomingStatus.toUpperCase()}`;
@@ -208,8 +231,13 @@ async function syncOrdersToFirebase(incomingOrders, { allowDuplicateTest = false
     }
 
     const tokenId = computeNextPlatformToken(normPlatform, workingList);
+    let fbKey = `${todayKey}_${tokenId}`;
+    if (workingList.some(o => (o._fbKey || o.id) === fbKey)) {
+      fbKey = `${todayKey}_${tokenId}_${Date.now().toString(36)}`;
+    }
     const orderPayload = {
       id: tokenId,
+      _fbKey: fbKey,
       restaurantId: outletId,
       platform: normPlatform,
       orderSource: normPlatform,
