@@ -220,7 +220,7 @@ export default function RestaurantDashboard({
     );
     const deliveryList = isDeliveryEnabledOutlet(restaurant.id)
       ? deliveryOrders.filter(
-          o => !o.isSampleDemo && o.status !== 'cancelled' && !dismissedDeliveryIds.has(o.id)
+          o => !o.isSampleDemo && o.status !== 'cancelled' && !o.clearedFromBoard && !dismissedDeliveryIds.has(o.id)
         )
       : [];
     return [...regularList, ...deliveryList]
