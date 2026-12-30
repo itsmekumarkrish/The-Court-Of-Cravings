@@ -463,20 +463,23 @@ function getCleanReceiptCustomerName(rawName) {
   return cleaned;
 }
 
-export function formatReceiptItemDisplayName(item, { isKot = false, restaurant = null } = {}) {
+function parseMysuruPlateRotiItem(item, restaurant = null) {
   const rawName = String(item?.name || '').trim();
-  if (!rawName) return 'Item';
+  const qty = Math.max(1, Number(item?.quantity) || 1);
+  if (!rawName) {
+    return { rawName: 'Item', isPlateRoti: false, canonicalDish: '', suffix: '', qty };
+  }
 
   const rid = String(restaurant?.id || '').trim();
   if (rid && rid !== 'mysuru-express') {
-    return rawName;
+    return { rawName, isPlateRoti: false, canonicalDish: '', suffix: '', qty };
   }
 
   const plateMatch =
     rawName.match(/^\s*2\s+(akki\s*roti|ragi\s*roti|chapati)\b(.*)$/i) ||
     rawName.match(/^\s*(akki\s*roti|ragi\s*roti|chapati)\s*\(\s*2\s*(?:pcs?|pieces?)\s*\)(.*)$/i);
   if (!plateMatch) {
-    return rawName;
+    return { rawName, isPlateRoti: false, canonicalDish: '', suffix: '', qty };
   }
 
   const baseRaw = plateMatch[1].toLowerCase().replace(/\s+/g, ' ').trim();
@@ -487,12 +490,23 @@ export function formatReceiptItemDisplayName(item, { isKot = false, restaurant =
       ? 'Ragi Roti'
       : 'Chapati';
   const suffix = String(plateMatch[2] || '').trim();
-  const qty = Math.max(1, Number(item?.quantity) || 1);
+  return { rawName, isPlateRoti: true, canonicalDish, suffix, qty };
+}
 
-  if (isKot) {
-    return `${qty} Plate ${canonicalDish}${suffix ? ` ${suffix}` : ''}`;
+export function formatReceiptItemDisplayName(item, { isKot = false, restaurant = null } = {}) {
+  const parsed = parseMysuruPlateRotiItem(item, restaurant);
+  if (!parsed.isPlateRoti) {
+    return parsed.rawName;
   }
-  return `Plate ${canonicalDish} (2 pcs)${suffix ? ` ${suffix}` : ''}`;
+  if (isKot) {
+    return `${parsed.qty} Plate ${parsed.canonicalDish}${parsed.suffix ? ` ${parsed.suffix}` : ''}`;
+  }
+  return `Plate ${parsed.canonicalDish} (2 pcs)${parsed.suffix ? ` ${parsed.suffix}` : ''}`;
+}
+
+export function getKotItemQuantity(item, restaurant = null) {
+  const parsed = parseMysuruPlateRotiItem(item, restaurant);
+  return parsed.isPlateRoti ? parsed.qty * 2 : parsed.qty;
 }
 
 export function generatePlainTextReceipt(order, restaurant) {
@@ -562,7 +576,7 @@ export function generatePlainTextReceipt(order, restaurant) {
     lines.push('.'.repeat(32));
     lines.push(`${'Item'.padEnd(18)} ${'Note'.padEnd(8)} ${'Qty.'.padStart(4)}`);
     (order.items || []).forEach((it) => {
-      const qty = it.quantity || 1;
+      const qty = getKotItemQuantity(it, restaurant);
       const itemNote = String(it?.specialNote || it?.note || it?.notes || it?.instructions || '').trim() || '--';
       const kotItemName = formatReceiptItemDisplayName(it, { isKot: true, restaurant });
       const itemTitle = kotItemName.slice(0, 18);
@@ -963,7 +977,7 @@ export function buildDeliveryKotSlipEscPosBuffer(order, paperWidth = '58mm', res
 
   const overflowNotes = [];
   (order?.items || []).forEach((it) => {
-    const qty = Number(it?.quantity) || 1;
+    const qty = getKotItemQuantity(it, restaurant);
     const rawItemNote = toAsciiClean(it?.specialNote || it?.note || it?.notes || it?.instructions || '');
     const kotDisplayName = toAsciiClean(formatReceiptItemDisplayName(it, { isKot: true, restaurant })) || 'Item';
     const nameLines = wrapThermalText(kotDisplayName, itemColWidth);
@@ -1622,7 +1636,7 @@ export function buildWindowsDeliveryKotInnerHtml(order, restaurant = null) {
   const compactDt = formatCompactKotDateTime(order?.createdAt);
 
   const itemsHtml = (order?.items || []).map((it) => {
-    const qty = Number(it?.quantity) || 1;
+    const qty = getKotItemQuantity(it, restaurant);
     const itemNote = String(it?.specialNote || it?.note || it?.notes || it?.instructions || '').trim() || '--';
     const kotItemName = formatReceiptItemDisplayName(it, { isKot: true, restaurant });
     return `
