@@ -366,7 +366,9 @@
                 cand.length >= 2 &&
                 cand.length <= 42 &&
                 /[A-Za-z]{2,}/.test(cand) &&
-                !/^(?:KOT|ORDER|ZOMATO|SWIGGY|PAID|Call|ID\s*:?|Timeline)$/i.test(cand)
+                !/^\s*\|/.test(cand) &&
+                !/\b(?:am|pm|mins?|kms?|away)\b/i.test(cand) &&
+                !/^(?:KOT|ORDER|ZOMATO|SWIGGY|PAID|Call|ID\s*:?|Timeline|PRIORITY\s*ORDER|ZOMATO\s*-\s*DELIVERY|Send\s*cutlery)$/i.test(cand)
               ) {
                 customerName = cand;
                 break;

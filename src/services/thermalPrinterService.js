@@ -454,12 +454,21 @@ function toAsciiClean(str) {
   return String(str || '').replace(/[^\x20-\x7E]/g, '').replace(/\s+/g, ' ').trim();
 }
 
+function getCleanReceiptCustomerName(rawName) {
+  const cleaned = toAsciiClean(rawName).replace(/^[\s|•:-]+/, '').trim();
+  if (!cleaned) return '';
+  if (/^(?:\d{1,2}:\d{2}\s*(?:am|pm)?|\d+\s*(?:mins?|hrs?|kms?)(?:\s+ago)?)$/i.test(cleaned)) {
+    return '';
+  }
+  return cleaned;
+}
+
 export function generatePlainTextReceipt(order, restaurant) {
   const { titleLines, detailEntries } = getThermalHeaderMeta(restaurant);
   const { dateOnly, timeOnly } = formatReceiptDateTime(order.createdAt);
   const { subtotal, discountAmount, discountLabel, finalTotal } = getReceiptTotalsSummary(order);
   const dualDelivery = shouldPrintDualDeliverySlips(order, restaurant);
-  const cleanCustomerName = toAsciiClean(order?.customerName);
+  const cleanCustomerName = getCleanReceiptCustomerName(order?.customerName);
   const totalQty = getTotalItemsQty(order);
 
   const sourceMeta = getOrderSourceReceiptMeta(order);
@@ -987,7 +996,7 @@ export function buildEscPosBuffer(order, restaurant, headerRasterBytes = null, p
   const itemColWidth = cols - 1 - qtyColWidth - 1 - priceColWidth;
   const dualDelivery = !options?.singleSlipOnly && shouldPrintDualDeliverySlips(order, restaurant);
   const useFourCol80 = dualDelivery && paperWidth === '80mm';
-  const cleanCustomerName = toAsciiClean(order?.customerName);
+  const cleanCustomerName = getCleanReceiptCustomerName(order?.customerName);
   const totalQty = getTotalItemsQty(order);
 
   const { titleLines, detailEntries } = getThermalHeaderMeta(restaurant, cols);
@@ -1619,7 +1628,7 @@ async function buildWindowsThermalReceiptInnerHtml(order, restaurant, paperWidth
   const { dateOnly, timeOnly } = formatReceiptDateTime(order.createdAt);
   const currency = restaurant?.currency || '₹';
   const dualDelivery = shouldPrintDualDeliverySlips(order, restaurant);
-  const cleanCustomerName = String(order?.customerName || '').trim();
+  const cleanCustomerName = getCleanReceiptCustomerName(order?.customerName);
   const totalQty = getTotalItemsQty(order);
 
   const customBannerSrc = String(
