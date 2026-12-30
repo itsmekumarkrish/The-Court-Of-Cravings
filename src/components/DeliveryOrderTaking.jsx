@@ -14,7 +14,8 @@ import {
   applyBulkDeliveryMarkup,
   saveLocalDeliveryPriceMap,
   getDishDeliveryPricing,
-  deleteLocalDeliveryOrder,
+  archiveDeliveryOrderFromBoard,
+  getLocalDateKey,
   updateLocalDeliveryOrderStatus,
   clearCompletedDeliveryOrders,
   computeTodayDeliveryStats,
@@ -406,8 +407,18 @@ export default function DeliveryOrderTaking({
 
   const filteredBoardOrders = useMemo(() => {
     const q = boardSearch.trim().toLowerCase();
+    const todayKey = getLocalDateKey(new Date());
+    const nowMs = Date.now();
     return deliveryOrders.filter(ord => {
       if (ord.clearedFromBoard) return false;
+      if (ord.createdAt) {
+        const ordDateKey = getLocalDateKey(ord.createdAt);
+        const isActiveStatus = ord.status === 'new' || !ord.status || ord.status === 'preparing' || ord.status === 'ready';
+        const ageMs = nowMs - (Date.parse(ord.createdAt) || 0);
+        if (ordDateKey !== todayKey && !(isActiveStatus && ageMs >= 0 && ageMs < 12 * 3600 * 1000)) {
+          return false;
+        }
+      }
       const ordPlatform = (ord.platform || ord.orderSource || 'swiggy').toLowerCase();
       if (boardPlatformFilter !== 'all' && ordPlatform !== boardPlatformFilter) return false;
       if (!q) return true;
@@ -917,9 +928,9 @@ export default function DeliveryOrderTaking({
                   {(ord.status === 'completed' || ord.status === 'cancelled') && (
                     <button
                       type="button"
-                      onClick={() => deleteLocalDeliveryOrder(ord, restaurant.id)}
+                      onClick={() => archiveDeliveryOrderFromBoard(ord, restaurant.id)}
                       className="pp-icon-btn danger"
-                      title="Delete order"
+                      title="Hide from board (kept in Reports)"
                     >
                       <Trash2 size={13} />
                     </button>

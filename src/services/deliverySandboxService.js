@@ -326,7 +326,7 @@ function saveLocalDeliveryOrders(orders, outletId = 'mysuru-express') {
   }
 }
 
-function getLocalDateKey(dateInput = new Date()) {
+export function getLocalDateKey(dateInput = new Date()) {
   const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -563,6 +563,37 @@ export function updateLocalDeliveryOrderStatus(orderOrId, nextStatus, outletId =
     });
   } catch {
     patchViaRest();
+  }
+}
+
+export function archiveDeliveryOrderFromBoard(orderOrId, outletId = 'mysuru-express') {
+  if (orderOrId && typeof orderOrId === 'object' && orderOrId.isSampleDemo) {
+    deleteLocalDeliveryOrder(orderOrId, outletId);
+    return;
+  }
+  const existing = getLocalDeliveryOrders(outletId);
+  const { fbKey, id: targetId } = resolveDeliveryOrderTarget(orderOrId, existing);
+  if (!fbKey) return;
+  const updatedAt = new Date().toISOString();
+  const updated = existing.map(o => {
+    const rowKey = String(o?._fbKey || o?.id || '').trim();
+    return rowKey === fbKey || (!o?._fbKey && o?.id === targetId)
+      ? { ...o, clearedFromBoard: true, updatedAt }
+      : o;
+  });
+  saveLocalDeliveryOrders(updated, outletId);
+  const path = `${getOrdersRtdbPath(outletId)}/${fbKey}`;
+  const patchPayload = { clearedFromBoard: true, updatedAt };
+  try {
+    update(ref(rtdb, path), patchPayload).catch(() => {
+      fetch(`https://court-of-cravings-default-rtdb.firebaseio.com/${path}.json`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patchPayload)
+      }).catch(() => {});
+    });
+  } catch {
+    // Ignore Firebase archive error
   }
 }
 
