@@ -463,6 +463,38 @@ function getCleanReceiptCustomerName(rawName) {
   return cleaned;
 }
 
+export function formatReceiptItemDisplayName(item, { isKot = false, restaurant = null } = {}) {
+  const rawName = String(item?.name || '').trim();
+  if (!rawName) return 'Item';
+
+  const rid = String(restaurant?.id || '').trim();
+  if (rid && rid !== 'mysuru-express') {
+    return rawName;
+  }
+
+  const plateMatch =
+    rawName.match(/^\s*2\s+(akki\s*roti|ragi\s*roti|chapati)\b(.*)$/i) ||
+    rawName.match(/^\s*(akki\s*roti|ragi\s*roti|chapati)\s*\(\s*2\s*(?:pcs?|pieces?)\s*\)(.*)$/i);
+  if (!plateMatch) {
+    return rawName;
+  }
+
+  const baseRaw = plateMatch[1].toLowerCase().replace(/\s+/g, ' ').trim();
+  const canonicalDish =
+    baseRaw.includes('akki')
+      ? 'Akki Roti'
+      : baseRaw.includes('ragi')
+      ? 'Ragi Roti'
+      : 'Chapati';
+  const suffix = String(plateMatch[2] || '').trim();
+  const qty = Math.max(1, Number(item?.quantity) || 1);
+
+  if (isKot) {
+    return `${qty} Plate ${canonicalDish}${suffix ? ` ${suffix}` : ''}`;
+  }
+  return `Plate ${canonicalDish} (2 pcs)${suffix ? ` ${suffix}` : ''}`;
+}
+
 export function generatePlainTextReceipt(order, restaurant) {
   const { titleLines, detailEntries } = getThermalHeaderMeta(restaurant);
   const { dateOnly, timeOnly } = formatReceiptDateTime(order.createdAt);
@@ -494,7 +526,8 @@ export function generatePlainTextReceipt(order, restaurant) {
 
   (order.items || []).forEach(it => {
     const itemTotal = (it.price || 0) * (it.quantity || 1);
-    lines.push(formatItemRow(it.name, it.quantity || 1, itemTotal, 32, '₹'));
+    const billItemName = formatReceiptItemDisplayName(it, { isKot: false, restaurant });
+    lines.push(formatItemRow(billItemName, it.quantity || 1, itemTotal, 32, '₹'));
   });
 
   lines.push('--------------------------------');
@@ -531,7 +564,8 @@ export function generatePlainTextReceipt(order, restaurant) {
     (order.items || []).forEach((it) => {
       const qty = it.quantity || 1;
       const itemNote = String(it?.specialNote || it?.note || it?.notes || it?.instructions || '').trim() || '--';
-      const itemTitle = String(it.name || '').trim().slice(0, 18);
+      const kotItemName = formatReceiptItemDisplayName(it, { isKot: true, restaurant });
+      const itemTitle = kotItemName.slice(0, 18);
       const shortNote = itemNote.slice(0, 8);
       lines.push(`${itemTitle.padEnd(18)} ${shortNote.padEnd(8)} ${String(qty).padStart(4)}`);
     });
@@ -894,7 +928,7 @@ function buildEscPosFourColRow(name, qty, unitPrice, totalAmount) {
  * Compact internal Hotel / Kitchen KOT Slip (Slip 2) for Mysuru Express Swiggy/Zomato orders
  * Matches compact zero-logo, zero-price layout with hardware auto-cut.
  */
-export function buildDeliveryKotSlipEscPosBuffer(order, paperWidth = '58mm') {
+export function buildDeliveryKotSlipEscPosBuffer(order, paperWidth = '58mm', restaurant = null) {
   const encoder = new TextEncoder();
   const is80 = paperWidth === '80mm';
   const cols = is80 ? 48 : 32;
@@ -931,7 +965,8 @@ export function buildDeliveryKotSlipEscPosBuffer(order, paperWidth = '58mm') {
   (order?.items || []).forEach((it) => {
     const qty = Number(it?.quantity) || 1;
     const rawItemNote = toAsciiClean(it?.specialNote || it?.note || it?.notes || it?.instructions || '');
-    const nameLines = wrapThermalText(toAsciiClean(it?.name) || 'Item', itemColWidth);
+    const kotDisplayName = toAsciiClean(formatReceiptItemDisplayName(it, { isKot: true, restaurant })) || 'Item';
+    const nameLines = wrapThermalText(kotDisplayName, itemColWidth);
     const firstName = (nameLines[0] || '').padEnd(itemColWidth);
     let inlineNote = '--';
     if (rawItemNote) {
@@ -939,7 +974,7 @@ export function buildDeliveryKotSlipEscPosBuffer(order, paperWidth = '58mm') {
         inlineNote = rawItemNote;
       } else {
         inlineNote = 'See below';
-        overflowNotes.push(`${toAsciiClean(it?.name)}: ${rawItemNote}`);
+        overflowNotes.push(`${kotDisplayName}: ${rawItemNote}`);
       }
     }
 
@@ -1051,8 +1086,10 @@ export function buildEscPosBuffer(order, restaurant, headerRasterBytes = null, p
     ? sourceMeta.platformIdLabel.replace(/^[^:]+:\s*/, '')
     : '';
   if (dualDelivery) {
-    parts.push(encoder.encode(`Name: ${cleanCustomerName || ''}\r\n`));
-    parts.push(encoder.encode(`${sepDash}\r\n`));
+    if (cleanCustomerName) {
+      parts.push(encoder.encode(`Name: ${cleanCustomerName}\r\n`));
+      parts.push(encoder.encode(`${sepDash}\r\n`));
+    }
     parts.push(encoder.encode(`${formatTwoColumns(`Token: ${order.id}`, cleanPlatformId, cols)}\r\n`));
   } else {
     parts.push(encoder.encode(`${formatTwoColumns(`Token: ${order.id}`, sourceMeta.rightOrderTag, cols)}\r\n`));
@@ -1076,7 +1113,8 @@ export function buildEscPosBuffer(order, restaurant, headerRasterBytes = null, p
       const qty = it.quantity || 1;
       const unitPrice = Number(it.price) || 0;
       const itemTotal = unitPrice * qty;
-      parts.push(encoder.encode(`${buildEscPosFourColRow(it.name, qty, unitPrice, itemTotal)}\r\n`));
+      const billItemName = formatReceiptItemDisplayName(it, { isKot: false, restaurant });
+      parts.push(encoder.encode(`${buildEscPosFourColRow(billItemName, qty, unitPrice, itemTotal)}\r\n`));
     });
   } else {
     // Clean Table Header in standard crisp Font A (no smudged bold)
@@ -1086,7 +1124,8 @@ export function buildEscPosBuffer(order, restaurant, headerRasterBytes = null, p
     // Item List in standard Font A with straight Qty and straight "Rs." column
     (order.items || []).forEach(it => {
       const itemTotal = (it.price || 0) * (it.quantity || 1);
-      parts.push(encoder.encode(`${formatItemRow(it.name, it.quantity || 1, itemTotal, cols, 'Rs.', priceColWidth, qtyColWidth)}\r\n`));
+      const billItemName = formatReceiptItemDisplayName(it, { isKot: false, restaurant });
+      parts.push(encoder.encode(`${formatItemRow(billItemName, it.quantity || 1, itemTotal, cols, 'Rs.', priceColWidth, qtyColWidth)}\r\n`));
     });
   }
 
@@ -1136,7 +1175,7 @@ export function buildEscPosBuffer(order, restaurant, headerRasterBytes = null, p
       parts.push(new Uint8Array([0x1b, 0x61, 0x01]));
       parts.push(encoder.encode(`${'- - - - - TEAR HERE - - - - -'}\r\n`));
     }
-    parts.push(buildDeliveryKotSlipEscPosBuffer(order, paperWidth));
+    parts.push(buildDeliveryKotSlipEscPosBuffer(order, paperWidth, restaurant));
   }
 
   return concatUint8Arrays(parts);
@@ -1578,16 +1617,17 @@ function buildThermalHtmlShell(bodyHtml, paperWidth = '80mm') {
 </html>`;
 }
 
-export function buildWindowsDeliveryKotInnerHtml(order) {
+export function buildWindowsDeliveryKotInnerHtml(order, restaurant = null) {
   const { kotNumberLabel, channelLabel } = getDeliveryKotChannelMeta(order);
   const compactDt = formatCompactKotDateTime(order?.createdAt);
 
   const itemsHtml = (order?.items || []).map((it) => {
     const qty = Number(it?.quantity) || 1;
     const itemNote = String(it?.specialNote || it?.note || it?.notes || it?.instructions || '').trim() || '--';
+    const kotItemName = formatReceiptItemDisplayName(it, { isKot: true, restaurant });
     return `
       <tr>
-        <td class="kot-item">${escapeReceiptHtml(it.name)}</td>
+        <td class="kot-item">${escapeReceiptHtml(kotItemName)}</td>
         <td class="kot-note">${escapeReceiptHtml(itemNote)}</td>
         <td class="kot-qty">${qty}</td>
       </tr>
@@ -1618,8 +1658,8 @@ export function buildWindowsDeliveryKotInnerHtml(order) {
   </div>`;
 }
 
-export function buildWindowsDeliveryKotHtml(order, paperWidth = '80mm') {
-  return buildThermalHtmlShell(buildWindowsDeliveryKotInnerHtml(order), paperWidth);
+export function buildWindowsDeliveryKotHtml(order, paperWidth = '80mm', restaurant = null) {
+  return buildThermalHtmlShell(buildWindowsDeliveryKotInnerHtml(order, restaurant), paperWidth);
 }
 
 async function buildWindowsThermalReceiptInnerHtml(order, restaurant, paperWidth = '80mm') {
@@ -1660,10 +1700,11 @@ async function buildWindowsThermalReceiptInnerHtml(order, restaurant, paperWidth
     const qty = it.quantity || 1;
     const unitPrice = Number(it.price) || 0;
     const total = unitPrice * qty;
+    const billItemName = formatReceiptItemDisplayName(it, { isKot: false, restaurant });
     if (useFourCol) {
       return `
       <tr>
-        <td class="col4-item">${escapeReceiptHtml(it.name)}</td>
+        <td class="col4-item">${escapeReceiptHtml(billItemName)}</td>
         <td class="col4-qty">${qty}</td>
         <td class="col4-price">${unitPrice.toFixed(2)}</td>
         <td class="col4-amt">${total.toFixed(2)}</td>
@@ -1672,7 +1713,7 @@ async function buildWindowsThermalReceiptInnerHtml(order, restaurant, paperWidth
     }
     return `
       <tr>
-        <td class="col-item">${escapeReceiptHtml(it.name)}</td>
+        <td class="col-item">${escapeReceiptHtml(billItemName)}</td>
         <td class="col-qty">x${qty}</td>
         <td class="col-amt">${escapeReceiptHtml(`${currency}${total}`)}</td>
       </tr>
@@ -1699,7 +1740,7 @@ async function buildWindowsThermalReceiptInnerHtml(order, restaurant, paperWidth
     <div class="sep-eq"></div>
     ${sourceMeta.bannerLabel ? `<div style="text-align:center;font-weight:900;font-size:${is80 ? '15px' : '13px'};letter-spacing:0.06em;padding:2px 0;">${escapeReceiptHtml(sourceMeta.bannerLabel)}</div><div class="sep-dash"></div>` : ''}
     ${dualDelivery
-      ? `<div class="meta-row"><span>Name: ${escapeReceiptHtml(cleanCustomerName)}</span></div><div class="sep-dash"></div>
+      ? `${cleanCustomerName ? `<div class="meta-row"><span>Name: ${escapeReceiptHtml(cleanCustomerName)}</span></div><div class="sep-dash"></div>` : ''}
          <div class="meta-row"><span>Token: ${escapeReceiptHtml(order.id)}</span><span>${escapeReceiptHtml(cleanPlatformIdHtml)}</span></div>`
       : `<div class="meta-row"><span>Token: ${escapeReceiptHtml(order.id)}</span><span>${escapeReceiptHtml(sourceMeta.rightOrderTag)}</span></div>
          ${sourceMeta.platformIdLabel ? `<div class="meta-row"><span>Platform Order:</span><span>${escapeReceiptHtml(cleanPlatformIdHtml)}</span></div>` : ''}`
@@ -1823,7 +1864,7 @@ export async function printViaWindowsUsb(order, restaurant, onStatusUpdate = () 
 
   if (dualDelivery) {
     onStatusUpdate(`Printing Hotel KOT slip (${paperWidth}) to ${printerLabel}...`);
-    const kotHtml = buildWindowsDeliveryKotHtml(order, paperWidth);
+    const kotHtml = buildWindowsDeliveryKotHtml(order, paperWidth, restaurant);
     await window.MyfoodcartWindowsPrinter.printReceiptHtml({
       html: kotHtml,
       printerName: target.name,
@@ -2802,7 +2843,7 @@ export async function printViaSystemDialog(order, restaurant, onStatusUpdate = (
   let html;
   if (dualDelivery) {
     const billInner = await buildWindowsThermalReceiptInnerHtml(order, restaurant, paperWidth);
-    const kotInner = buildWindowsDeliveryKotInnerHtml(order);
+    const kotInner = buildWindowsDeliveryKotInnerHtml(order, restaurant);
     html = buildThermalHtmlShell(`${billInner}<div class="slip-page-break"></div>${kotInner}`, paperWidth);
   } else {
     html = await buildWindowsThermalReceiptHtml(order, restaurant, paperWidth);
